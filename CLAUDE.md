@@ -4,29 +4,29 @@ Osobní PWA (webová aplikace na plochu iPhonu) pro Patrika: ranní trénink vla
 
 ## Jak aplikace funguje
 - Bez build kroku: `index.html` načte `app.js` jako ES modul. UI je Preact + htm z `vendor/htm-preact.js` (lokální kopie, žádné CDN – kvůli offline režimu).
-- `app.js`: jedna komponenta `App`. Data a odvozené hodnoty počítá `renderVals()`, šablona je v `render()`.
-- `data.js`: rozvrh dne – návyky (`HABITS.prace` / `HABITS.vikend`, stejná ID), časová osa, doplňky, jídlo. Víkend = sobota a neděle. **Po změně časů spusť `node scripts/make-ics.mjs`** – přegeneruje `pripominky.ics` (připomínky do Kalendáře, odkaz v Plán → Připomínky).
-- Záložky (4): Dnes (týdenní pruh s kroužky, souhrn `8/11` + 11 dílků, časová osa dne), Trénink (úrovně Týden 1–2 / 3–4 / 5+ s čísly, karta postupu k další úrovni, „Začít trénink“, cviky po skupinách Rozcvička / kola / Závěr), Dech (5–5, 4–6, box), Přehled (velká série, nejdelší série / tréninky / % návyků, měsíc, grafy). Ozubené kolo v Přehledu otevře **Nastavení** (`tab: 'plan'`, zpět šipkou): zvuk a vibrace, připomínky, data, rozvrh pracovní den / víkend, doplňky, jídlo.
-- Časová osa Dnes (`tl` v `renderVals()`): hotové návyky před „teď“ se sbalí do řádku „N hotových“ (`showPast`), mezery ≥ 3 h jako přerušovaná čára s délkou, bílá čára „teď“, další návyk (`pick`) je zvýrazněná karta s akcí – trénink spustí přehrávač, dech otevře Dech se správným vzorem, jinak odškrtne. Tučný čas a bílý kroužek = zmeškané (30 min po čase), nápověda jen u prvního zmeškaného.
-- Písmo: systémové; časy a čísla písmem stopek (`.mono` = ui-monospace / SF Mono), malé popisky nad nadpisy `.eye`.
+- `app.js` obsahuje stav, časovače, statistiky a sestavení dat. V `views.js` jsou obrazovky Svítání a přehrávač. Kalendář, detail dne a nastavení zůstávají v `app.js`. `style.css` řídí rozložení včetně bezpečných okrajů iPhonu.
+- `data.js`: rozvrh dne – návyky (`HABITS.prace` / `HABITS.vikend`, stejná ID), časová osa, doplňky, jídlo. Víkend = sobota a neděle. **Po změně časů spusť `node scripts/make-ics.mjs`** – přegeneruje `pripominky.ics` (připomínky do Kalendáře, odkaz v Přehled → Nastavení → Připomínky).
+- Dnes zvýrazňuje aktuální krok a ukazuje další tři. Celý den rozbalí původní časovou osu, všech 11 návyků i týdenní řádek. Do poledne ukazuje východ slunce pět konkrétních návyků (`voda`, `trenink`, `dech1`, `napoj`, `klid`), od poledne celý den. Série se počítá samostatně podle `GOAL`. Trénink má tři úrovně, Dech tři rytmy a Přehled statistiky, grafy a kalendář. V Přehledu je pod ozubeným kolem nastavení, kde lze zadat oslovení, spravovat zvuk, vibrace, zálohy i rozvrhy.
+- Časová osa Dnes (`tl` v `renderVals()`): hotové návyky před „teď“ se sbalí do řádku „N hotových“ (`showPast`), mezery ≥ 3 h jako přerušovaná čára s délkou, meruňková čára „teď“, další návyk (`pick`) je zvýrazněná karta s akcí – trénink spustí přehrávač, dech otevře Dech se správným vzorem, jinak odškrtne. Tučný čas a meruňkový kroužek = zmeškané (30 min po čase), nápověda jen u prvního zmeškaného.
+- Používej systémové písmo a tabulkové číslice u časů.
 - Série: den se počítá od 3/4 splněných návyků (`GOAL`). Čisté ráno = dokončený trénink se všemi sériemi dřepů a kliků na cíli úrovně; po 2 čistých ránech v řadě (různé dny) appka nabídne další úroveň (`stats()`, odložení `snooze` v `dp-settings`).
 - Přehrávač tréninku je vysouvací panel (sheet) – zavírá se stažením dolů nebo šipkou. Pohyb řídí pružina `spring()` (Apple response/damping), jde chytit i během animace (`dragDown` zastaví pružinu a pokračuje z `sheetY`); uložení a zastavení časovačů proběhne až po dojetí zavírání. Kroky: rozcvička 4 × 30 s, kola (dřepy a kliky na opakování – velké číslo s −/+, cíl a čipy sérií, plank na čas, pauza), hluboký dřep.
-- Animované postavy cviků: `figPose()` (pózy) + `ik()` (kinematika 2 kloubů) + `drawFig()`; kreslí se do každého `svg[data-fig]` přes `requestAnimationFrame`.
+- `motion.js` vykresluje na canvas jednotlivé polohy sportovce z `assets/poses-*.webp` na pozadí `assets/scena.webp`. Přehrávání řídí `pElapsed() - poseStart` bez času pauzy. Při výdrži a při zapnuté volbě Omezit pohyb zůstane názorný statický snímek. Lokální ikony v `vendor/icons.js` mají licenci v `vendor/lucide-LICENSE`.
 - Dech: kruh a okraj průběhu fáze kreslí `breathFrame()` každý snímek podle `bStart` (při Omezit pohyb jen mění průhlednost). Pod kruhem vlna rytmu (`wavePath()` / `waveY()`, 3 cykly vzoru; `breathFrame` posouvá ořez `#dp-wc` a tečku `#dp-wd`).
 - Splnění všech návyků spustí `celebrate()` (pulz dílků souhrnu a čísla, zvuk `done`). Animace odškrtnutí jen u právě odškrtnutého (`lastChk`).
 - Úvodní obrazovky iPhonu: `icons/splash/` (tmavé pozadí + ikona), odkazy `apple-touch-startup-image` v `index.html`. Pro nový rozměr iPhonu vygeneruj obrázek stejně (Pillow) a přidej odkaz.
 - Zvuk: Web Audio (`tone()` = sinus + tichý alikvot přes dolní propust, `fx()`). Zvuk jen tam, kde nese informaci: odškrtnutí (`check`), splnění (`done`), pokyny tréninku (`go`, `rest`, `count`, `log`) a dechu (`in`, `out`, `hold`). Navigace, přepínače a běžná tlačítka jsou tiché, zrušení odškrtnutí jen vibrace. Dokončení dne hraje jen `done` (ne zároveň `check`). Vibrace: `navigator.vibrate`, na iOS skrytý přepínač `#dp-hap` (funguje jen při klepnutí).
-- Data: `localStorage` – `dp-done-RRRR-M-D` (odškrtnuté návyky po dnech), `dp-settings` (zvuk, vibrace, úroveň tréninku `level`, odložený návrh úrovně `snooze`), `dp-log` (pole tréninků `{ date, t, lvl, sec, done, sets }`, max 500). Klíče neměnit, jinak se ztratí historie.
+- Data: `localStorage` – `dp-done-RRRR-M-D` (odškrtnuté návyky po dnech), `dp-settings` (volitelné oslovení `name`, zvuk, vibrace, úroveň tréninku `level`, odložený návrh úrovně `snooze`), `dp-log` (pole tréninků `{ date, t, lvl, sec, done, sets }`, max 500). Klíče neměnit, jinak se ztratí historie.
 - Den se hlídá v `syncDay()` (každý tik a při návratu do appky) – odškrtnutí se vždy zapisují do dnešního dne, i když appka zůstala otevřená přes půlnoc.
 - Časovače (trénink i dech) počítají ze skutečného času (`Date.now`): `pEnd` / `pRem` (zbývající čas kroku), `elAcc` + `elSince` (uplynulý čas), `bStart` (začátek dechu). Tik běží 4× za sekundu, stav se mění jen při změně zobrazené hodnoty.
-- Záloha: Plán → Data. Export všech klíčů `dp-*` do JSON (`{ app: 'denni-plan', v: 1, at, data }`) přes sdílení / stažení, import s potvrzením.
+- Záloha: Přehled → Nastavení → Data. Export všech klíčů `dp-*` do JSON (`{ app: 'denni-plan', v: 1, at, data }`) přes sdílení / stažení, import s potvrzením.
 - Odolnost: `loadLog()` a `loadDone()` vadné záznamy přeskočí (appka nesmí spadnout kvůli poškozeným datům). Appka žádá o trvalé úložiště (`navigator.storage.persist`).
 - Přístupnost: přehrávač je `role="dialog"`, fokus jde do něj a po zavření zpět na tlačítko. `aria-live` jen na věcech, které se nemění každou sekundu (fáze dechu, ne odpočet).
-- Při opuštění aplikace se trénink i dech pozastaví; během běhu drží displej rozsvícený (Wake Lock).
+- Při opuštění aplikace se trénink i dech pozastaví. Dech lze obnovit, případně vynulovat. Režim Box uzavírá poslední cyklus po 5 min 4 s; během běhu drží displej rozsvícený (Wake Lock).
 - `sw.js`: service worker, síť první; při výpadku nebo po 3 s bez odpovědi (slabý signál) vrátí uloženou verzi a novou dotáhne na pozadí. Požadavky jdou s `cache: 'no-cache'` / `'reload'`, jinak by iPhone až 10 min dostával starou verzi z HTTP cache. **Při každém vydání zvyš `CACHE` (denni-plan-v1 → v2 …).** Nový soubor appky přidej do `ASSETS`.
 
 ## Design
-- Černá / šedá / bílá: pozadí #101114, karty #1A1B1F, zvýšené #25262B, linky #2E3036, text #F2F2F2, tlumený #9A9CA3, slabý #85878E (kontrast ≥ 4.5 : 1 i na kartě). Akcent je bílá – žádné barevné akcenty.
+- Svítání používá tmavě modré pozadí #0B111B, teplý akcent #FFB477, světlý text #FAFAFA a doplňkový text #BBC0CD. Na pozadí hor musí zůstat dobře čitelný text.
 - Apple styl: systémové písmo (-apple-system), velké nadpisy, průsvitná lišta, odezva na stisk (scale 0.96), pružné přechody, respektuje Omezit pohyb a průhlednost.
 - Dotykové cíle ≥ 44 px, `env(safe-area-inset-*)` pro výřez a spodní lištu.
 
@@ -48,7 +48,7 @@ První nastavení (jednou):
 Každá další úprava: zvýšit `CACHE` v `sw.js` → commit → `git push`. Před pushem vždy ukázat Patrikovi, co se mění, a počkat na souhlas.
 
 ## Skills – kterou použít na jakou práci
-Před prací načti příslušnou skill (nástroj Skill). Vždy platí sekce Design výše – skills ji doplňují, nepřepisují (žádné barevné akcenty, česky).
+Před prací načti příslušnou skill (nástroj Skill). Vždy platí sekce Design výše – skills ji doplňují, nepřepisují (česky).
 - **Apple styl, gesta, sheet, pružné přechody:** `apple-design`. Kontrola proti Apple HIG (cíl Web/PWA): `hig-compliance-auditor`.
 - **Animace a mikrointerakce** (odezva na stisk, přechody záložek, animace postav cviků): `emil-design-eng`, `make-interfaces-feel-better`; nové animace `animate`, úprava stávajících `improve-animations`.
 - **Nová obrazovka / redesign:** `impeccable` nebo `frontend-design`; střídmý vzhled `minimalist-ui`; rozložení a mezery `layout`.
