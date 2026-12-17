@@ -11,7 +11,7 @@ class App extends Component {
     this.state = { tab: 'dnes', day: day, done: this.loadDone(day), level: [1, 2, 3].indexOf(cfg.level) >= 0 ? cfg.level : 1, snd: cfg.snd, hap: cfg.hap, scrolled: false, closing: false,
       pOn: false, pIdx: 0, pLeft: 0, pDur: 1, pRun: false, pDone: false, pEl: 0, reps: 0, log: {},
       bPat: 'koh', bOn: false, bLeft: 300, bPh: 0, bPhLeft: 0, bScale: 0.6, bDur: 1, dataMsg: '',
-      min: this.nowMin(), monthOff: 0, selDay: null, selBar: null, planMode: modeFor(new Date()), snooze: cfg.snooze || 0 };
+      min: this.nowMin(), cele: false, monthOff: 0, selDay: null, selBar: null, planMode: modeFor(new Date()), snooze: cfg.snooze || 0 };
     this.logVer = 0;
     // Časovače běží podle skutečného času (Date.now), ne podle počtu tiků.
     this.pEnd = null; this.pRem = null; this.elAcc = 0; this.elSince = null; this.saved = false; this.bStart = 0;
@@ -48,6 +48,9 @@ class App extends Component {
       this.wlBusy = true;
       navigator.wakeLock.request('screen').then((l) => { this.wl = l; l.addEventListener('release', () => { this.wl = null; }); }).catch(() => {}).finally(() => { this.wlBusy = false; });
     } else if (!want && this.wl) { try { this.wl.release(); } catch (e) {} this.wl = null; }
+    const sh = s.pOn ? document.getElementById('dp-sheet') : null;
+    if (sh && !this.sheetInit) { this.sheetInit = true; this.openSheet(sh); }
+    if (!s.pOn && this.sheetInit) { this.sheetInit = false; this.sheetY = 0; cancelAnimationFrame(this.spRaf); this.spRaf = 0; }
   }
   componentWillUnmount() { clearInterval(this.iv); window.removeEventListener('scroll', this.onScroll); cancelAnimationFrame(this.raf); document.removeEventListener('visibilitychange', this.onVis); }
   figPose(k, t) {
@@ -113,44 +116,79 @@ class App extends Component {
     let reduce = false; try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
     const t = reduce ? 1.2 : ts / 1000;
     document.querySelectorAll('svg[data-fig]').forEach((svg) => { try { this.drawFig(svg, svg.getAttribute('data-fig'), t); } catch (e) {} });
+    if (this.state.bOn) { try { this.breathFrame(reduce); } catch (e) {} }
     this.raf = requestAnimationFrame((x) => this.figLoop(x));
   }
+  reduced() { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
+  // Pružina (Apple: response = rychlost v s, damping = tlumení; 1 = bez překmitu). Vždy startuje z aktuální polohy a rychlosti.
+  spring(el, to, v0, response, damping, onDone) {
+    cancelAnimationFrame(this.spRaf);
+    const k = Math.pow(2 * Math.PI / response, 2), c = 4 * Math.PI * damping / response;
+    let x = (this.sheetY || 0) - to, v = v0 || 0, last = performance.now();
+    const step = (now) => {
+      const dt = Math.min(0.064, (now - last) / 1000), n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n; last = now;
+      for (let i = 0; i < n; i++) { v += (-k * x - c * v) * h; x += v * h; }
+      if (Math.abs(x) < 0.5 && Math.abs(v) < 8) { x = 0; v = 0; }
+      this.sheetY = to + x; el.style.transform = 'translateY(' + this.sheetY.toFixed(2) + 'px)';
+      if (x === 0 && v === 0) { this.spRaf = 0; if (onDone) onDone(); return; }
+      this.spRaf = requestAnimationFrame(step);
+    };
+    this.spRaf = requestAnimationFrame(step);
+  }
+  openSheet(el) {
+    if (this.reduced()) { this.sheetY = 0; el.style.transform = 'none'; return; }
+    this.sheetY = el.offsetHeight || window.innerHeight; el.style.transform = 'translateY(' + this.sheetY + 'px)';
+    this.spring(el, 0, 0, 0.42, 1);
+  }
+  // Dech kreslený každý snímek podle skutečného času – plynulý, bez skoků po sekundách.
+  breathFrame(reduce) {
+    const c = document.getElementById('dp-bc'), ring = document.getElementById('dp-br'); if (!c) return;
+    const P = this.pats()[this.state.bPat].ph, C = P.reduce((a, p) => a + p[1], 0), t = Math.max(0, (Date.now() - this.bStart) / 1000);
+    let r = t % C, j = 0; while (j < P.length - 1 && r >= P[j][1]) { r -= P[j][1]; j++; }
+    const f = Math.min(1, r / P[j][1]), e = 0.5 - 0.5 * Math.cos(Math.PI * f), kind = P[j][2], prev = P[(j + P.length - 1) % P.length][2];
+    const sc = kind === 'in' ? 0.6 + 0.7 * e : kind === 'out' ? 1.3 - 0.7 * e : (prev === 'in' ? 1.3 : 0.6);
+    if (reduce) { c.style.transform = 'scale(0.95)'; c.style.opacity = (0.35 + 0.65 * (sc - 0.6) / 0.7).toFixed(3); }
+    else { c.style.transform = 'scale(' + sc.toFixed(4) + ')'; c.style.opacity = '1'; }
+    if (ring) ring.setAttribute('stroke-dasharray', (766.5 * f).toFixed(1) + ' 767');
+  }
   dragDown(e) {
-    if (e.button > 0) return;
+    if (e.button > 0 || this.dg) return; // jen jeden prst
     const el = document.getElementById('dp-sheet'); if (!el) return;
-    this.dg = { y0: e.clientY, y: 0, on: false, el: el, id: e.pointerId, tgt: e.currentTarget, h: [{ y: e.clientY, t: performance.now() }] };
+    this.dg = { y0: e.clientY, base: this.sheetY || 0, y: this.sheetY || 0, on: false, el: el, id: e.pointerId, tgt: e.currentTarget, h: [{ y: e.clientY, t: performance.now() }] };
+    // Chycení během pohybu: zastav pružinu a pokračuj z aktuální polohy (i když se panel právě zavíral).
+    if (this.spRaf) { cancelAnimationFrame(this.spRaf); this.spRaf = 0; this.dg.on = true; try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) {} }
+    if (this.state.closing) { this.closeAfter = null; this.setState({ closing: false }); }
   }
   dragMove(e) {
-    const d = this.dg; if (!d) return;
+    const d = this.dg; if (!d || e.pointerId !== d.id) return;
     const dy = e.clientY - d.y0;
-    if (!d.on) { if (Math.abs(dy) < 10) return; d.on = true; try { d.tgt.setPointerCapture(d.id); } catch (x) {} d.el.style.transition = 'none'; }
-    const H = d.el.offsetHeight || 800, up = -dy;
-    d.y = dy >= 0 ? dy : -(up * H * 0.55) / (H + 0.55 * up);
-    d.el.style.transform = 'translateY(' + d.y + 'px)';
+    if (!d.on) { if (Math.abs(dy) < 10) return; d.on = true; d.y0 += dy > 0 ? 10 : -10; try { d.tgt.setPointerCapture(d.id); } catch (x) {} }
+    const H = d.el.offsetHeight || 800, raw = d.base + (e.clientY - d.y0);
+    d.y = raw >= 0 ? raw : -(-raw * H * 0.55) / (H + 0.55 * -raw); // gumový odpor nahoru
+    this.sheetY = d.y; d.el.style.transform = 'translateY(' + d.y.toFixed(2) + 'px)';
     d.h.push({ y: e.clientY, t: performance.now() }); if (d.h.length > 6) d.h.shift();
   }
-  dragUp() {
-    const d = this.dg; this.dg = null;
-    if (!d || !d.on) return;
+  dragUp(e) {
+    const d = this.dg; if (!d || (e && e.pointerId !== d.id)) return; this.dg = null;
+    if (!d.on) return;
     this.justDragged = true; setTimeout(() => { this.justDragged = false; }, 80);
     const a = d.h[0], b = d.h[d.h.length - 1], v = (b.y - a.y) / Math.max(1, b.t - a.t) * 1000;
     const proj = d.y + (v / 1000) * 0.99 / (1 - 0.99), H = d.el.offsetHeight || 800;
     if (proj > H * 0.3 && v > -100) this.closeSheet(v);
-    else { d.el.style.transition = 'transform 420ms cubic-bezier(.2,.9,.3,1.04)'; d.el.style.transform = 'translateY(0)'; this.fx('tap'); }
+    else { this.spring(d.el, 0, v, 0.36, Math.abs(v) > 300 ? 0.82 : 1); this.fx('tap'); }
   }
   closeSheet(v, after) {
     const el = document.getElementById('dp-sheet');
-    let ms = 360;
-    if (el) {
-      const H = el.offsetHeight || 800;
-      if (v > 300) ms = Math.max(180, Math.min(360, Math.round(H / v * 1000 * 1.4)));
-      el.style.transition = 'transform ' + ms + 'ms cubic-bezier(.32,.72,0,1)';
-      el.style.transform = 'translateY(100%)';
-    }
-    if (this.state.pOn && !this.state.pDone && !this.saved) this.saveSession(false);
-    this.pEnd = null; this.pRem = null; this.elSince = null;
+    this.closeAfter = after || {};
+    const finish = () => {
+      if (this.state.pOn && !this.state.pDone && !this.saved) this.saveSession(false);
+      this.pEnd = null; this.pRem = null; this.elSince = null;
+      this.setState(Object.assign({ pOn: false, pRun: false, closing: false }, this.closeAfter || {}));
+    };
     this.setState({ closing: true });
-    setTimeout(() => { this.setState(Object.assign({ pOn: false, pRun: false, closing: false }, after || {})); }, ms);
+    if (!el || this.reduced()) { finish(); return; }
+    const H = el.offsetHeight || 800;
+    this.spring(el, H, Math.max(v || 0, 0), 0.34, 1, () => { if (this.state.closing) finish(); });
   }
   audio() {
     try {
@@ -161,10 +199,15 @@ class App extends Component {
   }
   tone(f, d, v, when) {
     const a = this.audio(); if (!a) return;
-    const t = a.currentTime + (when || 0), o = a.createOscillator(), g = a.createGain();
-    o.type = 'sine'; o.frequency.value = f;
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + d + 0.05);
+    // Měkký „zvonkový“ tón: sinus + tichý alikvot o oktávu výš, přes dolní propust, s delším dozníváním.
+    const t = a.currentTime + (when || 0), g = a.createGain(), lp = a.createBiquadFilter(), tail = Math.max(d, 0.09) * 1.6;
+    lp.type = 'lowpass'; lp.frequency.value = Math.min(6000, f * 3); lp.Q.value = 0.3;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + tail);
+    [[1, 1], [2, 0.12]].forEach(([m, lv]) => {
+      const o = a.createOscillator(), og = a.createGain(); o.type = 'sine'; o.frequency.value = f * m; og.gain.value = lv;
+      o.connect(og); og.connect(lp); o.start(t); o.stop(t + tail + 0.05);
+    });
+    lp.connect(g); g.connect(a.destination);
   }
   buzz(p, force) {
     if (!force && !this.state.hap) return;
@@ -189,7 +232,9 @@ class App extends Component {
     // Vždy zapisuj do dnešního dne – i když appka zůstala otevřená přes půlnoc.
     const k = this.key(new Date()), done = Object.assign({}, k === this.state.day ? this.state.done : {}, this.loadDone(k)); done[id] = v;
     try { localStorage.setItem(k, JSON.stringify(done)); } catch (e) {}
-    this.setState({ day: k, done: done });
+    const H = habitsFor(new Date()), was = H.every(([h]) => (k === this.state.day ? this.state.done : {})[h]), all = H.every(([h]) => done[h]);
+    this.setState({ day: k, done: done, lastChk: v ? id : null });
+    if (all && !was && v) this.celebrate();
   }
   // Historie tréninků: dp-log = pole { date, t, lvl, sec, done, sets: { 'Dřepy-1': 12, … } }.
   loadLog() { try { const a = JSON.parse(localStorage.getItem('dp-log') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
@@ -246,6 +291,13 @@ class App extends Component {
       this.logVer++; this.fx('check'); this.flash('Záloha obnovena');
     };
     r.readAsText(file);
+  }
+  // Oslava splněného dne: kroužek se dovře, jemná vlna, zvuk a vibrace ve stejný okamžik.
+  celebrate() {
+    clearTimeout(this.celeT);
+    this.setState({ cele: true });
+    setTimeout(() => this.fx('done'), 120);
+    this.celeT = setTimeout(() => this.setState({ cele: false }), 1800);
   }
   flash(m) { clearTimeout(this.msgT); this.setState({ dataMsg: m }); this.msgT = setTimeout(() => this.setState({ dataMsg: '' }), 3500); }
   cfg(k) { return { 1: { r: 3, sq: 12, pu: 8, pl: 30, rest: 45 }, 2: { r: 3, sq: 15, pu: 11, pl: 40, rest: 40 }, 3: { r: 4, sq: 20, pu: 13, pl: 50, rest: 30, slow: 1 } }[k]; }
@@ -362,7 +414,7 @@ class App extends Component {
     // habits – rozvrh podle dne (pracovní den / víkend), zmeškané = 30 min po čase a neodškrtnuté
     const now = new Date(), nowM = s.min, H = habitsFor(now);
     const habits = H.map(([id, t, n]) => { const d = !!s.done[id], late = !d && toMin(t) + 30 < nowM; return { t: t, n: n, pressed: d ? 'true' : 'false',
-      col: d ? F : W, deco: d ? 'line-through' : 'none', on: d, off: !d, tcol: late ? W : M, tw: late ? '700' : '400', late: late,
+      col: d ? F : W, deco: d ? 'line-through' : 'none', on: d, off: !d, anim: d && s.lastChk === id, tcol: late ? W : M, tw: late ? '700' : '400', late: late,
       label: n + ', ' + t + (d ? ', splněno' : late ? ', zmeškáno' : ''),
       toggle: () => { this.fx(d ? 'uncheck' : 'check'); this.setDone(id, !d); } }; });
     const doneN = H.filter(([id]) => s.done[id]).length, lateN = habits.filter((h) => h.late).length;
@@ -416,7 +468,7 @@ class App extends Component {
     const LN0 = { 1: 'Týden 1–2', 2: 'Týden 3–4', 3: 'Týden 5+' };
     const days = ['Neděle', 'Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota'];
     const months = ['ledna', 'února', 'března', 'dubna', 'května', 'června', 'července', 'srpna', 'září', 'října', 'listopadu', 'prosince'];
-    const go = (t) => () => { if (t === s.tab) { try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (x) {} return; } this.fx('tap'); try { window.scrollTo(0, 0); } catch (x) {} this.setState({ tab: t, scrolled: false }); };
+    const go = (t) => () => { if (s.lastChk) this.setState({ lastChk: null }); if (t === s.tab) { try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (x) {} return; } this.fx('tap'); try { window.scrollTo(0, 0); } catch (x) {} this.setState({ tab: t, scrolled: false }); };
     const T = (fn) => () => { this.fx('tap'); fn(); };
     const LN = { 1: 'Týden 1–2', 2: 'Týden 3–4', 3: 'Týden 5+' };
     // player
@@ -450,7 +502,7 @@ class App extends Component {
       c1: s.tab === 'dnes' ? W : F, c2: s.tab === 'trenink' ? W : F, c3: s.tab === 'dech' ? W : F, c4: s.tab === 'plan' ? W : F, c5: s.tab === 'prehled' ? W : F,
       goDnes: go('dnes'), goTrenink: go('trenink'), goDech: go('dech'), goPlan: go('plan'), goPrehled: go('prehled'),
       dateLabel: days[now.getDay()] + ' ' + now.getDate() + '. ' + months[now.getMonth()], week: week,
-      habits: habits, doneN: doneN, totalN: H.length, dayDash: dayDash, nowLabel: nowLabel, nowName: nowName, nowSub: nowSub, nowAll: !pick,
+      cele: s.cele, habits: habits, doneN: doneN, totalN: H.length, dayDash: dayDash, nowLabel: nowLabel, nowName: nowName, nowSub: nowSub, nowAll: !pick,
       nowDone: pick ? T(() => { this.fx('check'); this.setDone(pick[0], true); }) : null, nowBtnLabel: pick ? 'Odškrtnout: ' + pick[2] : '',
       streak: st.cur, streakTxt: plural(st.cur, 'den', 'dny', 'dní'), best: st.best, bestTxt: plural(st.best, 'den', 'dny', 'dní'), trMonth: trMonth,
       monthTitle: ['Leden', 'Únor', 'Březen', 'Duben', 'Květen', 'Červen', 'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec'][mDate.getMonth()] + ' ' + mDate.getFullYear(),
@@ -492,7 +544,7 @@ class App extends Component {
       bTitle: P[s.bPat].t,
       pats: Object.keys(P).map((k) => ({ n: P[k].n, s: P[k].s, pressed: k === s.bPat ? 'true' : 'false', fg: k === s.bPat ? '#101114' : '#C9CBD0',
         pick: T(() => this.setState({ bPat: k, bOn: false, bScale: 0.6, bDur: 1, bLeft: 300 })) })),
-      bScale: s.bScale, bDur: s.bDur, bPhase: s.bOn ? curPh[0] : 'Připraveno', bClock: fmt(s.bLeft), bBtn: s.bOn ? 'Zastavit' : 'Spustit',
+      bOn: s.bOn, bPhLeft: s.bPhLeft, bScale: s.bScale, bDur: s.bDur, bPhase: s.bOn ? curPh[0] : 'Připraveno', bClock: fmt(s.bLeft), bBtn: s.bOn ? 'Zastavit' : 'Spustit',
       toggleBreath: () => { if (s.bOn) { this.fx('tap'); this.setState({ bOn: false, bScale: 0.6, bDur: 1.5, bLeft: 300 }); } else { this.bStart = Date.now(); this.setState({ bOn: true, bLeft: 300 }); this.enterPhase(0); } },
       settings: [['snd', 'Zvuky', 'Pípnutí na konci intervalu, odpočet 3–2–1, tóny dechu'], ['hap', 'Vibrace', 'Odezva tlačítek a timeru']].map(([k, n, t]) => ({ n: n, s: t,
         pressed: s[k] ? 'true' : 'false', bg: s[k] ? W : '#3A3C42', knob: s[k] ? '#101114' : '#F2F2F2', x: s[k] ? 20 : 0,
@@ -620,7 +672,7 @@ ${v.isDnes ? html`
 <div class="fade" style="display: flex; flex-direction: column; gap: 18px">
 <div style="display: flex; justify-content: space-between; align-items: flex-start">
 <div><div style="font-size: 15px; font-weight: 500; color: #B9BBC1">${v.dateLabel}</div><h1 style="font-size: 44px">Dnes</h1></div>
-<div style="width: 48px; height: 48px; border-radius: 50%; background: #1A1B1F; border: 1px solid #2E3036; display: flex; align-items: center; justify-content: center; font-weight: 700">PS</div>
+<button type="button" onClick=${v.goPrehled} aria-label=${'Série ' + v.streak + ' ' + v.streakTxt + ', otevřít přehled'} style="min-width: 48px; height: 48px; padding: 0 14px; box-sizing: border-box; border-radius: 24px; background: #1A1B1F; border: 1px solid #2E3036; display: flex; align-items: center; gap: 6px"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 1-9 9" fill="none" stroke="#F2F2F2" stroke-width="3" stroke-linecap="round"></path></svg><span style="font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums">${v.streak}</span><span style="font-size: 13px; color: #9A9CA3">${v.streakTxt}</span></button>
 </div>
 <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center">
 ${(v.week || []).map((w, $index) => html`
@@ -633,8 +685,9 @@ ${(v.week || []).map((w, $index) => html`
 </div>
 `)}
 </div>
-<div style="background: #1A1B1F; border: 1px solid #25262B; border-radius: 22px; padding: 14px 14px 14px 16px; display: grid; grid-template-columns: 56px minmax(0, 1fr) 48px; gap: 14px; align-items: center">
-<div role="img" aria-label=${'Splněno ' + v.doneN + ' z ' + v.totalN} style="position: relative; width: 56px; height: 56px">
+<div class=${v.cele ? 'card-cele' : ''} style="overflow: hidden; background: #1A1B1F; border: 1px solid #25262B; border-radius: 22px; padding: 14px 14px 14px 16px; display: grid; grid-template-columns: 56px minmax(0, 1fr) 48px; gap: 14px; align-items: center">
+<div role="img" aria-label=${'Splněno ' + v.doneN + ' z ' + v.totalN} class=${v.cele ? 'cele' : ''} style="position: relative; width: 56px; height: 56px">
+${v.cele ? html`<span class="wave" aria-hidden="true"></span><span class="wave w2" aria-hidden="true"></span>` : null}
 <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true" style="transform: rotate(-90deg)"><circle cx="28" cy="28" r="24" fill="none" stroke="#2E3036" stroke-width="5"></circle><circle class="arc" cx="28" cy="28" r="24" fill="none" stroke="#F2F2F2" stroke-width="5" stroke-linecap="round" stroke-opacity=${v.doneN > 0 ? 1 : 0} stroke-dasharray=${v.dayDash}></circle></svg>
 <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums">${v.doneN}</div>
 </div>
@@ -662,7 +715,7 @@ ${(v.habits || []).map((h, $index) => html`
 <button type="button" class="row" onClick=${h.toggle} aria-pressed=${h.pressed} aria-label=${h.label} style="width: 100%; border: 0; border-bottom: 0.5px solid #2E3036; background: none; min-height: 52px; padding: 8px 16px 8px 0; display: grid; grid-template-columns: 56px minmax(0, 1fr) 28px; gap: 8px; align-items: center; text-align: left">
 <span style="font-size: 15px; color: ${h.tcol}; font-weight: ${h.tw}; font-variant-numeric: tabular-nums">${h.t}</span>
 <span style="font-size: 17px; font-weight: 500; color: ${h.col}; text-decoration: ${h.deco}">${h.n}</span>
-<span style="display: flex; justify-content: flex-end">${h.on ? html`<span class="pop" style="width: 26px; height: 26px; border-radius: 50%; background: #F2F2F2; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#101114" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>` : null}${h.off ? html`<span style="width: 26px; height: 26px; border-radius: 50%; box-sizing: border-box; border: 2px solid #4A4C52"></span>` : null}</span>
+<span style="display: flex; justify-content: flex-end">${h.on ? html`<span class=${h.anim ? 'pop' : ''} style="width: 26px; height: 26px; border-radius: 50%; background: #F2F2F2; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path class=${h.anim ? 'draw' : ''} d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#101114" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>` : null}${h.off ? html`<span style="width: 26px; height: 26px; border-radius: 50%; box-sizing: border-box; border: 2px solid #4A4C52"></span>` : null}</span>
 </button>
 `)}
 </div>
@@ -719,13 +772,14 @@ ${(v.pats || []).map((b, $index) => html`
 </div>
 <div style="display: flex; justify-content: center; padding: 8px 0">
 <div style="position: relative; width: 280px; height: 280px; display: flex; align-items: center; justify-content: center">
-<svg width="280" height="280" viewBox="0 0 270 270" aria-hidden="true" style="position: absolute; inset: 0"><path d=${v.tickShort} fill="none" stroke="#25262B" stroke-width="1.4" stroke-linecap="round"></path><path d=${v.tickLong} fill="none" stroke="#3A3C42" stroke-width="2.4" stroke-linecap="round"></path></svg>
-<div style="position: absolute; width: 196px; height: 196px; border-radius: 50%; background: #25262B; transform: scale(${v.bScale}); transition: transform ${v.bDur}s ease-in-out"></div>
-<div style="position: relative; text-align: center"><div style="font-size: 30px; font-weight: 800; letter-spacing: -0.02em">${v.bPhase}</div><div style="font-size: 16px; color: #9A9CA3; font-variant-numeric: tabular-nums">${v.bClock}</div></div>
+<svg width="280" height="280" viewBox="0 0 270 270" aria-hidden="true" style="position: absolute; inset: 0"><path d=${v.tickShort} fill="none" stroke="#25262B" stroke-width="1.4" stroke-linecap="round"></path><path d=${v.tickLong} fill="none" stroke="#3A3C42" stroke-width="2.4" stroke-linecap="round"></path><circle id="dp-br" cx="135" cy="135" r="122" fill="none" stroke="#F2F2F2" stroke-width="3" stroke-linecap="round" stroke-dasharray="0 767" transform="rotate(-90 135 135)" style=${v.bOn ? '' : 'opacity: 0; transition: opacity 300ms'}></circle></svg>
+<div id="dp-bc" style=${v.bOn ? 'position: absolute; width: 196px; height: 196px; border-radius: 50%; background: #25262B; will-change: transform, opacity' : 'position: absolute; width: 196px; height: 196px; border-radius: 50%; background: #25262B; transform: scale(0.6); transition: transform 700ms cubic-bezier(.23,1,.32,1)'}></div>
+<div style="position: relative; text-align: center" aria-live="polite"><div style="font-size: 30px; font-weight: 800; letter-spacing: -0.02em">${v.bPhase}</div>
+${v.bOn ? html`<div style="font-size: 44px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums" aria-hidden="true">${v.bPhLeft}</div><div style="font-size: 14px; color: #9A9CA3; font-variant-numeric: tabular-nums">zbývá ${v.bClock}</div>` : html`<div style="font-size: 16px; color: #9A9CA3; font-variant-numeric: tabular-nums">${v.bClock}</div>`}</div>
 </div>
 </div>
 <button type="button" onClick=${v.toggleBreath} style="border: 0; background: #F2F2F2; color: #101114; border-radius: 16px; min-height: 62px; font-size: 18px; font-weight: 800">${v.bBtn}</button>
-<p style="font-size: 13px; color: #9A9CA3">Kruh roste s nádechem a klesá s výdechem. Po 5 minutách se dech sám odškrtne.</p>
+<p style="font-size: 13px; color: #9A9CA3">Kruh roste s nádechem a klesá s výdechem, okraj ukazuje průběh fáze. Po 5 minutách se dech sám odškrtne.</p>
 </div>
 ` : null}
 

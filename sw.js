@@ -1,5 +1,5 @@
 // Service worker: síť první, při výpadku cache. Při každém vydání zvyš CACHE.
-const CACHE = 'denni-plan-v3';
+const CACHE = 'denni-plan-v4';
 const ASSETS = ['./', './index.html', './app.js', './style.css', './vendor/htm-preact.js', './data.js', './manifest.webmanifest',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 
