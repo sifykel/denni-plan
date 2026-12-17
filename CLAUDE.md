@@ -35,6 +35,17 @@ První nastavení (jednou):
 
 Každá další úprava: zvýšit `CACHE` v `sw.js` → commit → `git push`. Před pushem vždy ukázat Patrikovi, co se mění, a počkat na souhlas.
 
+## Skills – kterou použít na jakou práci
+Před prací načti příslušnou skill (nástroj Skill). Vždy platí sekce Design výše – skills ji doplňují, nepřepisují (žádné barevné akcenty, česky).
+- **Apple styl, gesta, sheet, pružné přechody:** `apple-design`. Kontrola proti Apple HIG (cíl Web/PWA): `hig-compliance-auditor`.
+- **Animace a mikrointerakce** (odezva na stisk, přechody záložek, animace postav cviků): `emil-design-eng`, `make-interfaces-feel-better`; nové animace `animate`, úprava stávajících `improve-animations`.
+- **Nová obrazovka / redesign:** `impeccable` nebo `frontend-design`; střídmý vzhled `minimalist-ui`; rozložení a mezery `layout`.
+- **Ikony aplikace** (`icons/`): `brandkit` nebo `imagegen-frontend-mobile` – černobíle, ve stylu aplikace.
+- **Před vydáním (před commitem a pushem):** `polish` (finální průchod), `accessibility` (VoiceOver, kontrast, Omezit pohyb), `performance`, `harden` (výpadek sítě, prázdná data, iOS zvláštnosti). Ověření v prohlížeči: `webapp-testing` v mobilní velikosti.
+- **Posouzení návrhu:** `critique`.
+- Nepoužívat: `liquid-glass` (jen nativní SwiftUI, ne web) a backendové skills – aplikace backend nemá, data jsou jen v `localStorage`.
+- Pokud Patrik doinstaluje pluginy **Mobile App Design (iOS)** a **Design** (Anthropic), použij je na iOS obrazovky a postupy, resp. na kritiku a texty v rozhraní.
+
 ## Pozor
 - Repozitář i web jsou veřejné. Odškrtnutí zůstávají jen v telefonu. Neukládej do repa nic citlivého.
 - Komunikace s Patrikem: česky, stručně, strukturovaně.
