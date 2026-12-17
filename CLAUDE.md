@@ -9,7 +9,10 @@ Osobní PWA (webová aplikace na plochu iPhonu) pro Patrika: ranní trénink vla
 - Přehrávač tréninku je vysouvací panel (sheet) – zavírá se stažením dolů nebo šipkou. Kroky: rozcvička 4 × 30 s, kola (dřepy a kliky na opakování, plank na čas, pauza), hluboký dřep.
 - Animované postavy cviků: `figPose()` (pózy) + `ik()` (kinematika 2 kloubů) + `drawFig()`; kreslí se do každého `svg[data-fig]` přes `requestAnimationFrame`.
 - Zvuk: Web Audio (`tone()`, `fx()`). Vibrace: `navigator.vibrate`, na iOS skrytý přepínač `#dp-hap` (funguje jen při klepnutí).
-- Data: `localStorage` – `dp-done-RRRR-M-D` (odškrtnuté návyky po dnech), `dp-settings` (zvuk, vibrace). Klíče neměnit, jinak se ztratí historie.
+- Data: `localStorage` – `dp-done-RRRR-M-D` (odškrtnuté návyky po dnech), `dp-settings` (zvuk, vibrace, úroveň tréninku `level`), `dp-log` (pole tréninků `{ date, t, lvl, sec, done, sets }`, max 500). Klíče neměnit, jinak se ztratí historie.
+- Den se hlídá v `syncDay()` (každý tik a při návratu do appky) – odškrtnutí se vždy zapisují do dnešního dne, i když appka zůstala otevřená přes půlnoc.
+- Časovače (trénink i dech) počítají ze skutečného času (`Date.now`): `pEnd` / `pRem` (zbývající čas kroku), `elAcc` + `elSince` (uplynulý čas), `bStart` (začátek dechu). Tik běží 4× za sekundu, stav se mění jen při změně zobrazené hodnoty.
+- Záloha: Plán → Data. Export všech klíčů `dp-*` do JSON (`{ app: 'denni-plan', v: 1, at, data }`) přes sdílení / stažení, import s potvrzením.
 - Při opuštění aplikace se trénink i dech pozastaví; během běhu drží displej rozsvícený (Wake Lock).
 - `sw.js`: service worker, síť první a při výpadku cache. **Při každém vydání zvyš `CACHE` (denni-plan-v1 → v2 …).**
 

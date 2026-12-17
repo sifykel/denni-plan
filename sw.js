@@ -1,7 +1,7 @@
 // Service worker: síť první, při výpadku cache. Při každém vydání zvyš CACHE.
-const CACHE = 'denni-plan-v1';
+const CACHE = 'denni-plan-v2';
 const ASSETS = ['./', './index.html', './app.js', './style.css', './vendor/htm-preact.js', './manifest.webmanifest',
-  './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png'];
+  './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));

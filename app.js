@@ -3,13 +3,14 @@ import { html, render, Component } from './vendor/htm-preact.js';
 class App extends Component {
   constructor(props) {
     super(props);
-    let done = {};
-    try { done = JSON.parse(localStorage.getItem(this.key(new Date())) || '{}') || {}; } catch (e) { done = {}; }
-    let cfg = { snd: true, hap: true };
+    const day = this.key(new Date());
+    let cfg = { snd: true, hap: true, level: 1 };
     try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem('dp-settings') || '{}')); } catch (e) {}
-    this.state = { tab: 'dnes', done: done, level: 1, snd: cfg.snd, hap: cfg.hap, scrolled: false, closing: false,
+    this.state = { tab: 'dnes', day: day, done: this.loadDone(day), level: [1, 2, 3].indexOf(cfg.level) >= 0 ? cfg.level : 1, snd: cfg.snd, hap: cfg.hap, scrolled: false, closing: false,
       pOn: false, pIdx: 0, pLeft: 0, pDur: 1, pRun: false, pDone: false, pEl: 0, reps: 0, log: {},
-      bPat: 'koh', bOn: false, bLeft: 300, bPh: 0, bPhLeft: 0, bScale: 0.6, bDur: 1 };
+      bPat: 'koh', bOn: false, bLeft: 300, bPh: 0, bPhLeft: 0, bScale: 0.6, bDur: 1, dataMsg: '' };
+    // Časovače běží podle skutečného času (Date.now), ne podle počtu tiků.
+    this.pEnd = null; this.pRem = null; this.elAcc = 0; this.elSince = null; this.saved = false; this.bStart = 0;
     let ts = '', tl = '';
     for (let i = 0; i < 60; i++) {
       const a = (i * 6 - 90) * Math.PI / 180, long = i % 5 === 0, r1 = long ? 92 : 98, r2 = 106;
@@ -19,18 +20,20 @@ class App extends Component {
     this.tickS = ts; this.tickL = tl;
   }
   key(d) { return 'dp-done-' + d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  loadDone(k) { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } }
+  // Po půlnoci (nebo po návratu do appky druhý den) načti odškrtnutí nového dne.
+  syncDay() { const k = this.key(new Date()); if (k !== this.state.day) this.setState({ day: k, done: this.loadDone(k) }); }
   componentDidMount() {
-    this.iv = setInterval(() => this.tick(), 1000);
+    this.iv = setInterval(() => this.tick(), 250);
     this.onScroll = () => { const sc = (window.scrollY || document.documentElement.scrollTop || 0) > 44; if (sc !== this.state.scrolled) this.setState({ scrolled: sc }); };
     window.addEventListener('scroll', this.onScroll, { passive: true });
     this.raf = requestAnimationFrame((x) => this.figLoop(x));
     this.onVis = () => {
       if (document.hidden) {
-        const o = {};
-        if (this.state.pOn && this.state.pRun) o.pRun = false;
-        if (this.state.bOn) { o.bOn = false; o.bScale = 0.6; o.bLeft = 300; }
-        if (Object.keys(o).length) this.setState(o);
-      }
+        if (this.state.pOn && this.state.pRun) this.setRun(false);
+        if (this.state.bOn) this.setState({ bOn: false, bScale: 0.6, bLeft: 300 });
+      } else this.syncDay();
     };
     document.addEventListener('visibilitychange', this.onVis);
   }
@@ -139,6 +142,8 @@ class App extends Component {
       el.style.transition = 'transform ' + ms + 'ms cubic-bezier(.32,.72,0,1)';
       el.style.transform = 'translateY(100%)';
     }
+    if (this.state.pOn && !this.state.pDone && !this.saved) this.saveSession(false);
+    this.pEnd = null; this.pRem = null; this.elSince = null;
     this.setState({ closing: true });
     setTimeout(() => { this.setState(Object.assign({ pOn: false, pRun: false, closing: false }, after || {})); }, ms);
   }
@@ -174,12 +179,69 @@ class App extends Component {
     else if (k === 'in') { if (S) this.tone(392, 1.1, 0.07); this.buzz(10); }
     else if (k === 'out') { if (S) this.tone(294, 1.1, 0.06); this.buzz(10); }
   }
-  saveCfg(o) { this.setState(o); try { localStorage.setItem('dp-settings', JSON.stringify({ snd: this.state.snd, hap: this.state.hap, ...o })); } catch (e) {} }
+  saveCfg(o) { this.setState(o); try { localStorage.setItem('dp-settings', JSON.stringify({ snd: this.state.snd, hap: this.state.hap, level: this.state.level, ...o })); } catch (e) {} }
   setDone(id, v) {
-    const done = Object.assign({}, this.state.done); done[id] = v;
-    try { localStorage.setItem(this.key(new Date()), JSON.stringify(done)); } catch (e) {}
-    this.setState({ done: done });
+    // Vždy zapisuj do dnešního dne – i když appka zůstala otevřená přes půlnoc.
+    const k = this.key(new Date()), done = Object.assign({}, k === this.state.day ? this.state.done : {}, this.loadDone(k)); done[id] = v;
+    try { localStorage.setItem(k, JSON.stringify(done)); } catch (e) {}
+    this.setState({ day: k, done: done });
   }
+  // Historie tréninků: dp-log = pole { date, t, lvl, sec, done, sets: { 'Dřepy-1': 12, … } }.
+  loadLog() { try { const a = JSON.parse(localStorage.getItem('dp-log') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  saveSession(done) {
+    const s = this.state;
+    if (!done && !Object.keys(s.log).length) return;
+    this.saved = true;
+    const a = this.loadLog(), now = new Date();
+    a.push({ date: this.iso(now), t: now.getTime(), lvl: s.level, sec: Math.round(this.pElapsed() / 1000), done: !!done, sets: Object.assign({}, s.log) });
+    try { localStorage.setItem('dp-log', JSON.stringify(a.slice(-500))); } catch (e) {}
+  }
+  pElapsed() { return this.elAcc + (this.elSince != null ? Date.now() - this.elSince : 0); }
+  setRun(run) {
+    const n = Date.now();
+    if (!run && this.elSince != null) { if (this.pEnd != null) { this.pRem = Math.max(0, this.pEnd - n); this.pEnd = null; } this.elAcc += n - this.elSince; this.elSince = null; }
+    if (run && this.elSince == null) { if (this.pRem != null) { this.pEnd = n + this.pRem; this.pRem = null; } this.elSince = n; }
+    this.setState({ pRun: run });
+  }
+  adjust(ds) {
+    const n = Date.now(), cur = this.pEnd != null ? this.pEnd - n : (this.pRem || 0), nv = Math.max(1000, cur + ds * 1000);
+    if (this.pEnd != null) this.pEnd = n + nv; else this.pRem = nv;
+    const left = Math.ceil(nv / 1000);
+    this.setState({ pLeft: left, pDur: Math.max(this.state.pDur, left) });
+  }
+  // Záloha: všechny klíče dp-* do jednoho JSON souboru.
+  async exportData() {
+    const o = {};
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('dp-') === 0) o[k] = localStorage.getItem(k); }
+    const txt = JSON.stringify({ app: 'denni-plan', v: 1, at: new Date().toISOString(), data: o }), name = 'denni-plan-zaloha-' + this.iso(new Date()) + '.json';
+    try {
+      const f = new File([txt], name, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); this.flash('Záloha uložena'); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' })); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    this.flash('Záloha stažena');
+  }
+  importData(e) {
+    const inp = e.currentTarget, file = inp.files && inp.files[0]; if (!file) return;
+    const r = new FileReader();
+    r.onload = () => {
+      inp.value = '';
+      let o = null; try { o = JSON.parse(r.result); } catch (x) {}
+      if (!o || o.app !== 'denni-plan' || !o.data || typeof o.data !== 'object') { this.flash('Soubor není záloha Denního plánu'); this.fx('uncheck'); return; }
+      const keys = Object.keys(o.data).filter((k) => k.indexOf('dp-') === 0 && typeof o.data[k] === 'string');
+      const when = o.at ? new Date(o.at).toLocaleDateString('cs-CZ') : '?';
+      if (!window.confirm('Obnovit zálohu z ' + when + '? Dny a nastavení ze zálohy přepíšou ty v telefonu.')) return;
+      try { keys.forEach((k) => localStorage.setItem(k, o.data[k])); } catch (x) { this.flash('Obnova se nepovedla'); return; }
+      let cfg = {}; try { cfg = JSON.parse(localStorage.getItem('dp-settings') || '{}') || {}; } catch (x) {}
+      const k = this.key(new Date());
+      this.setState({ day: k, done: this.loadDone(k), level: [1, 2, 3].indexOf(cfg.level) >= 0 ? cfg.level : this.state.level,
+        snd: cfg.snd != null ? !!cfg.snd : this.state.snd, hap: cfg.hap != null ? !!cfg.hap : this.state.hap });
+      this.fx('check'); this.flash('Záloha obnovena');
+    };
+    r.readAsText(file);
+  }
+  flash(m) { clearTimeout(this.msgT); this.setState({ dataMsg: m }); this.msgT = setTimeout(() => this.setState({ dataMsg: '' }), 3500); }
   cfg(k) { return { 1: { r: 3, sq: 12, pu: 8, pl: 30, rest: 45 }, 2: { r: 3, sq: 15, pu: 11, pl: 40, rest: 40 }, 3: { r: 4, sq: 20, pu: 13, pl: 50, rest: 30, slow: 1 } }[k]; }
   plan(k) {
     const L = this.cfg(k), s = [];
@@ -197,9 +259,16 @@ class App extends Component {
   }
   enterStep(i, quiet) {
     const st = this.plan(this.state.level);
-    if (i >= st.length) { this.setState({ pDone: true, pRun: false }); this.setDone('trenink', true); this.fx('done'); return; }
+    if (i >= st.length) {
+      if (this.elSince != null) { this.elAcc += Date.now() - this.elSince; this.elSince = null; }
+      this.pEnd = null; this.pRem = null;
+      this.setState({ pDone: true, pRun: false, pEl: Math.floor(this.elAcc / 1000) });
+      this.setDone('trenink', true); this.saveSession(true); this.fx('done'); return;
+    }
     const x = st[i];
     if (!quiet) this.fx(x.kind === 'rest' ? 'rest' : 'go');
+    this.pEnd = null; this.pRem = null;
+    if (x.d) { if (this.elSince != null) this.pEnd = Date.now() + x.d * 1000; else this.pRem = x.d * 1000; }
     this.setState({ pIdx: i, pLeft: x.d || 0, pDur: x.d || 1, reps: x.target || 0 });
   }
   pats() {
@@ -213,27 +282,34 @@ class App extends Component {
     this.fx(p[2] === 'hold' ? 'tap' : p[2]);
     this.setState({ bPh: i, bPhLeft: p[1], bScale: sc, bDur: p[1] });
   }
+  // Běží 4× za sekundu; stav se mění jen při změně zobrazené sekundy nebo fáze.
   tick() {
-    const s = this.state;
-    if (s.pOn && s.pRun && !s.pDone) {
-      const x = this.plan(s.level)[s.pIdx];
-      if (x.kind !== 'reps' && s.pLeft <= 1) { this.setState({ pEl: s.pEl + 1 }); this.enterStep(s.pIdx + 1); }
+    this.syncDay();
+    const s = this.state, n = Date.now();
+    if (s.pOn && s.pRun && !s.pDone && this.elSince != null) {
+      const o = {}, el = Math.floor(this.pElapsed() / 1000);
+      if (el !== s.pEl) o.pEl = el;
+      if (this.pEnd != null && this.pEnd - n <= 0) { this.setState(o); this.enterStep(s.pIdx + 1); }
       else {
-        if (x.kind !== 'reps' && s.pLeft - 1 <= 3) this.fx('count');
-        this.setState({ pEl: s.pEl + 1, pLeft: x.kind !== 'reps' ? s.pLeft - 1 : s.pLeft });
+        if (this.pEnd != null) { const left = Math.ceil((this.pEnd - n) / 1000); if (left !== s.pLeft) { o.pLeft = left; if (left <= 3) this.fx('count'); } }
+        if (Object.keys(o).length) this.setState(o);
       }
     }
     if (s.bOn) {
-      const left = s.bLeft - 1;
-      if (s.bPhLeft > 1) this.setState({ bLeft: Math.max(left, 0), bPhLeft: s.bPhLeft - 1 });
-      else {
-        const P = this.pats()[s.bPat].ph, nx = (s.bPh + 1) % P.length;
-        if (left <= 0 && P[nx][2] === 'in') {
-          this.setState({ bOn: false, bScale: 0.6, bDur: 1.5, bLeft: 300 });
-          this.setDone(s.bPat === 'calm' ? 'dech2' : 'dech1', true); this.fx('done'); return;
-        }
-        this.setState({ bLeft: Math.max(left, 0) }); this.enterPhase(s.bPh + 1);
+      const P = this.pats()[s.bPat].ph, C = P.reduce((a, p) => a + p[1], 0), t = (n - this.bStart) / 1000;
+      if (t >= Math.ceil(300 / C) * C) {
+        // Konec vždy po dokončeném cyklu (před dalším nádechem).
+        this.setState({ bOn: false, bScale: 0.6, bDur: 1.5, bLeft: 300 });
+        this.setDone(s.bPat === 'calm' ? 'dech2' : 'dech1', true); this.fx('done'); return;
       }
+      const cyc = Math.floor(t / C); let r = t - cyc * C, j = 0;
+      while (j < P.length - 1 && r >= P[j][1]) { r -= P[j][1]; j++; }
+      const abs = cyc * P.length + j, left = Math.max(0, 300 - Math.floor(t)), phLeft = Math.ceil(P[j][1] - r);
+      if (abs !== s.bPh) this.enterPhase(abs);
+      const o = {};
+      if (left !== s.bLeft) o.bLeft = left;
+      if (abs === s.bPh && phLeft !== s.bPhLeft) o.bPhLeft = phLeft;
+      if (Object.keys(o).length) this.setState(o);
     }
   }
   renderVals() {
@@ -295,16 +371,16 @@ class App extends Component {
       dateLabel: days[now.getDay()] + ' ' + now.getDate() + '. ' + months[now.getMonth()], week: week,
       habits: habits, doneN: doneN, totalN: H.length,
       lvShort: LN[lvl].toUpperCase(), wMin: Math.round(estSec / 60), restClock: fmt(L.rest),
-      levels: [1, 2, 3].map((k) => ({ n: LN[k], pressed: k === lvl ? 'true' : 'false', fg: k === lvl ? '#101114' : '#C9CBD0', pick: T(() => this.setState({ level: k })) })),
+      levels: [1, 2, 3].map((k) => ({ n: LN[k], pressed: k === lvl ? 'true' : 'false', fg: k === lvl ? '#101114' : '#C9CBD0', pick: T(() => this.saveCfg({ level: k })) })),
       exList: [
         { i: '01', fig: 'catcow', n: 'Rozcvička', s: 'Paže, boky, kočka–kráva, dřepy', v: '4 × 30 s' },
         { i: '02', fig: 'squat', n: 'Dřepy', s: L.slow ? '3 s dolů, paty na zemi' : 'Boky dozadu, paty na zemi', v: L.r + ' × ' + L.sq },
         { i: '03', fig: 'pushup', n: 'Kliky', s: L.slow ? 'Na madlech, lokty 45°' : 'Tělo jako prkno, lokty 45°', v: L.r + ' × ' + L.pu },
         { i: '04', fig: 'plank', n: 'Plank', s: 'Pánev podsadit', v: L.r + ' × ' + L.pl + ' s' },
         { i: '05', fig: 'deep', n: 'Hluboký dřep', s: 'Výdrž na konci', v: '1 × 45 s' }],
-      startPlayer: () => { this.setState({ pOn: true, pRun: true, pDone: false, pEl: 0, log: {} }); this.enterStep(0); },
+      startPlayer: () => { this.elAcc = 0; this.elSince = Date.now(); this.saved = false; this.setState({ pOn: true, pRun: true, pDone: false, pEl: 0, log: {} }); this.enterStep(0); },
       stopPlayer: () => { if (this.justDragged) return; this.fx('tap'); this.closeSheet(0); },
-      togglePlayer: () => { if (this.justDragged) return; this.fx('tap'); this.setState({ pRun: !s.pRun }); },
+      togglePlayer: () => { if (this.justDragged) return; this.fx('tap'); this.setRun(!s.pRun); },
       pauseLabel: s.pRun ? 'Pozastavit' : 'Pokračovat', pauseIcon: s.pRun ? 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z' : 'M8 5v14l11-7z',
       dotCol: s.pRun ? W : F, elapsed: fmt2(s.pEl),
       segs: Array.from({ length: segN }, (_, i) => ({ c: i <= cur.seg ? W : '#2E3036' })),
@@ -316,7 +392,7 @@ class App extends Component {
       logSet: () => { this.fx('log'); const log = Object.assign({}, s.log); log[cur.n + '-' + cur.round] = s.reps; this.setState({ log: log }); this.enterStep(s.pIdx + 1, true); },
       pClock: fmt(s.pLeft), pDurClock: fmt(s.pDur), arcDash: (C * f).toFixed(1) + ' ' + C.toFixed(1),
       tickShort: this.tickS, tickLong: this.tickL, knobX: (135 + 122 * Math.cos(ang)).toFixed(1), knobY: (135 + 122 * Math.sin(ang)).toFixed(1),
-      minus15: T(() => this.setState({ pLeft: Math.max(1, s.pLeft - 15) })), plus15: T(() => this.setState({ pLeft: s.pLeft + 15, pDur: Math.max(s.pDur, s.pLeft + 15) })),
+      minus15: T(() => this.adjust(-15)), plus15: T(() => this.adjust(15)),
       nextName: nxt ? nxt.n : 'Konec tréninku', nextSub: nxt ? (nxt.kind === 'reps' ? nxt.target + ' opakování' : nxt.d + ' s') : 'Pak 5 minut dechu',
       skipBg: cur.kind === 'rest' ? '#D9DADD' : W, skipLabel: cur.kind === 'rest' ? 'Přeskočit pauzu' : 'Hotovo, další',
       nextStep: () => this.enterStep(s.pIdx + 1),
@@ -325,10 +401,15 @@ class App extends Component {
       pats: Object.keys(P).map((k) => ({ n: P[k].n, s: P[k].s, pressed: k === s.bPat ? 'true' : 'false', fg: k === s.bPat ? '#101114' : '#C9CBD0',
         pick: T(() => this.setState({ bPat: k, bOn: false, bScale: 0.6, bDur: 1, bLeft: 300 })) })),
       bScale: s.bScale, bDur: s.bDur, bPhase: s.bOn ? curPh[0] : 'Připraveno', bClock: fmt(s.bLeft), bBtn: s.bOn ? 'Zastavit' : 'Spustit',
-      toggleBreath: () => { if (s.bOn) { this.fx('tap'); this.setState({ bOn: false, bScale: 0.6, bDur: 1.5, bLeft: 300 }); } else { this.setState({ bOn: true, bLeft: 300 }); this.enterPhase(0); } },
+      toggleBreath: () => { if (s.bOn) { this.fx('tap'); this.setState({ bOn: false, bScale: 0.6, bDur: 1.5, bLeft: 300 }); } else { this.bStart = Date.now(); this.setState({ bOn: true, bLeft: 300 }); this.enterPhase(0); } },
       settings: [['snd', 'Zvuky', 'Pípnutí na konci intervalu, odpočet 3–2–1, tóny dechu'], ['hap', 'Vibrace', 'Odezva tlačítek a timeru']].map(([k, n, t]) => ({ n: n, s: t,
         pressed: s[k] ? 'true' : 'false', bg: s[k] ? W : '#3A3C42', knob: s[k] ? '#101114' : '#F2F2F2', x: s[k] ? 20 : 0,
         toggle: () => { const o = {}; o[k] = !s[k]; this.saveCfg(o); if (k === 'hap' && !s[k]) this.buzz(20, true); else this.fx('tap'); } })),
+      exportData: T(() => this.exportData()), importData: (e) => this.importData(e),
+      pickImport: T(() => { const i = document.getElementById('dp-import'); if (i) i.click(); }),
+      dataInfo: (() => { let d = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('dp-done-') === 0) d++; } } catch (e) {}
+        const t = this.loadLog().filter((x) => x.done).length; return d + ' ' + (d === 1 ? 'den' : d >= 2 && d <= 4 ? 'dny' : 'dní') + ' · ' + t + ' ' + (t === 1 ? 'trénink' : t >= 2 && t <= 4 ? 'tréninky' : 'tréninků'); })(),
+      dataMsg: s.dataMsg,
       morning: [
         { t: '06:20', a: 'Vstávání', b: '0,5 l vlažné vody · rozsvítit' }, { t: '06:25', a: 'Trénink', b: '~10 min podle timeru' },
         { t: '06:38', a: 'Dech 5–5', b: '5 min' }, { t: '06:43', a: 'Sprcha a příprava', b: 'souběh s přítelkyní' },
@@ -595,6 +676,19 @@ ${(v.settings || []).map((o, $index) => html`
 <span style="position: relative; width: 51px; height: 31px; border-radius: 16px; background: ${o.bg}; transition: background-color 250ms"><span style="position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: ${o.knob}; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3); transform: translateX(${o.x}px); transition: transform 260ms cubic-bezier(.2,.8,.2,1), background-color 250ms"></span></span>
 </button>
 `)}
+</div>
+<div style="background: #1A1B1F; border-radius: 18px; padding: 8px 16px; display: flex; flex-direction: column">
+<h2 style="padding: 8px 0 4px">Data</h2>
+<button type="button" class="row" onClick=${v.exportData} style="border: 0; border-top: 0.5px solid #2E3036; background: none; min-height: 60px; display: grid; grid-template-columns: minmax(0, 1fr) 24px; gap: 12px; align-items: center; text-align: left">
+<span><span style="display: block; font-size: 16px; font-weight: 600">Zálohovat data</span><span style="display: block; font-size: 13px; color: #9A9CA3">${v.dataInfo}</span></span>
+<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7.5L12 3l4.5 4.5M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" fill="none" stroke="#9A9CA3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+</button>
+<button type="button" class="row" onClick=${v.pickImport} style="border: 0; border-top: 0.5px solid #2E3036; background: none; min-height: 60px; display: grid; grid-template-columns: minmax(0, 1fr) 24px; gap: 12px; align-items: center; text-align: left">
+<span><span style="display: block; font-size: 16px; font-weight: 600">Obnovit ze zálohy</span><span style="display: block; font-size: 13px; color: #9A9CA3">Vyber dříve uložený soubor .json</span></span>
+<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 10.5L12 15l4.5-4.5M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" fill="none" stroke="#9A9CA3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+</button>
+<input id="dp-import" type="file" accept="application/json,.json" onChange=${v.importData} style="display: none" />
+<p role="status" aria-live="polite" style="font-size: 13px; color: ${v.dataMsg ? '#F2F2F2' : '#6E7077'}; padding: 4px 0 10px; transition: color 200ms">${v.dataMsg || 'Data jsou jen v tomto telefonu. Zálohu si ulož do Souborů nebo na iCloud.'}</p>
 </div>
 </div>
 ` : null}
