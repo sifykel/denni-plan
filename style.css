@@ -7,6 +7,7 @@ button:active{transform:scale(0.96);opacity:0.85}
 h1{margin:0;font-size:34px;font-weight:700;letter-spacing:-0.022em;line-height:1.08}
 h2{margin:0;font-size:20px;font-weight:700;letter-spacing:-0.015em}
 p{margin:0}
+.arc{transition:stroke-dasharray 600ms cubic-bezier(.2,.8,.2,1)}
 .fade{animation:dpFade 260ms cubic-bezier(.2,.8,.2,1)}
 .pop{animation:dpPop 320ms cubic-bezier(.2,.9,.3,1.25)}
 .sheet{animation:dpSheet 440ms cubic-bezier(.32,.72,0,1)}

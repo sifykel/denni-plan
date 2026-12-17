@@ -1,5 +1,7 @@
 // Denní plán – PWA. Preact + htm, bez build kroku.
 import { html, render, Component } from './vendor/htm-preact.js';
+import { habitsFor, modeFor, toMin, TIMELINE, FOOD } from './data.js';
+const GOAL = 0.75; // den se počítá do série od 3/4 splněných návyků
 class App extends Component {
   constructor(props) {
     super(props);
@@ -8,7 +10,9 @@ class App extends Component {
     try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem('dp-settings') || '{}')); } catch (e) {}
     this.state = { tab: 'dnes', day: day, done: this.loadDone(day), level: [1, 2, 3].indexOf(cfg.level) >= 0 ? cfg.level : 1, snd: cfg.snd, hap: cfg.hap, scrolled: false, closing: false,
       pOn: false, pIdx: 0, pLeft: 0, pDur: 1, pRun: false, pDone: false, pEl: 0, reps: 0, log: {},
-      bPat: 'koh', bOn: false, bLeft: 300, bPh: 0, bPhLeft: 0, bScale: 0.6, bDur: 1, dataMsg: '' };
+      bPat: 'koh', bOn: false, bLeft: 300, bPh: 0, bPhLeft: 0, bScale: 0.6, bDur: 1, dataMsg: '',
+      min: this.nowMin(), monthOff: 0, selDay: null, selBar: null, planMode: modeFor(new Date()), snooze: cfg.snooze || 0 };
+    this.logVer = 0;
     // Časovače běží podle skutečného času (Date.now), ne podle počtu tiků.
     this.pEnd = null; this.pRem = null; this.elAcc = 0; this.elSince = null; this.saved = false; this.bStart = 0;
     let ts = '', tl = '';
@@ -21,6 +25,7 @@ class App extends Component {
   }
   key(d) { return 'dp-done-' + d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
   iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  nowMin() { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
   loadDone(k) { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } }
   // Po půlnoci (nebo po návratu do appky druhý den) načti odškrtnutí nového dne.
   syncDay() { const k = this.key(new Date()); if (k !== this.state.day) this.setState({ day: k, done: this.loadDone(k) }); }
@@ -179,7 +184,7 @@ class App extends Component {
     else if (k === 'in') { if (S) this.tone(392, 1.1, 0.07); this.buzz(10); }
     else if (k === 'out') { if (S) this.tone(294, 1.1, 0.06); this.buzz(10); }
   }
-  saveCfg(o) { this.setState(o); try { localStorage.setItem('dp-settings', JSON.stringify({ snd: this.state.snd, hap: this.state.hap, level: this.state.level, ...o })); } catch (e) {} }
+  saveCfg(o) { this.setState(o); try { localStorage.setItem('dp-settings', JSON.stringify({ snd: this.state.snd, hap: this.state.hap, level: this.state.level, snooze: this.state.snooze, ...o })); } catch (e) {} }
   setDone(id, v) {
     // Vždy zapisuj do dnešního dne – i když appka zůstala otevřená přes půlnoc.
     const k = this.key(new Date()), done = Object.assign({}, k === this.state.day ? this.state.done : {}, this.loadDone(k)); done[id] = v;
@@ -195,6 +200,7 @@ class App extends Component {
     const a = this.loadLog(), now = new Date();
     a.push({ date: this.iso(now), t: now.getTime(), lvl: s.level, sec: Math.round(this.pElapsed() / 1000), done: !!done, sets: Object.assign({}, s.log) });
     try { localStorage.setItem('dp-log', JSON.stringify(a.slice(-500))); } catch (e) {}
+    this.logVer++;
   }
   pElapsed() { return this.elAcc + (this.elSince != null ? Date.now() - this.elSince : 0); }
   setRun(run) {
@@ -237,7 +243,7 @@ class App extends Component {
       const k = this.key(new Date());
       this.setState({ day: k, done: this.loadDone(k), level: [1, 2, 3].indexOf(cfg.level) >= 0 ? cfg.level : this.state.level,
         snd: cfg.snd != null ? !!cfg.snd : this.state.snd, hap: cfg.hap != null ? !!cfg.hap : this.state.hap });
-      this.fx('check'); this.flash('Záloha obnovena');
+      this.logVer++; this.fx('check'); this.flash('Záloha obnovena');
     };
     r.readAsText(file);
   }
@@ -285,6 +291,7 @@ class App extends Component {
   // Běží 4× za sekundu; stav se mění jen při změně zobrazené sekundy nebo fáze.
   tick() {
     this.syncDay();
+    const mm = this.nowMin(); if (mm !== this.state.min) this.setState({ min: mm });
     const s = this.state, n = Date.now();
     if (s.pOn && s.pRun && !s.pDone && this.elSince != null) {
       const o = {}, el = Math.floor(this.pElapsed() / 1000);
@@ -312,27 +319,101 @@ class App extends Component {
       if (Object.keys(o).length) this.setState(o);
     }
   }
+  // ---- Přehled: podíl splněných návyků, série, měsíc, tréninky ----
+  dayFrac(d) {
+    const k = this.key(d), o = k === this.state.day ? this.state.done : this.loadDone(k), H = habitsFor(d);
+    return H.filter(([id]) => o[id]).length / H.length;
+  }
+  isClean(x) {
+    const L = this.cfg(x.lvl); if (!L || !x.done) return false;
+    for (let r = 1; r <= L.r; r++) if ((x.sets['Dřepy-' + r] || 0) < L.sq || (x.sets['Kliky-' + r] || 0) < L.pu) return false;
+    return true;
+  }
+  stats() {
+    const s = this.state, mk = s.day + '|' + JSON.stringify(s.done) + '|' + this.logVer + '|' + s.level + '|' + s.snooze;
+    if (this.memo && this.memo.k === mk) return this.memo.v;
+    const noon = (d) => { const x = new Date(d); x.setHours(12, 0, 0, 0); return x; };
+    // Série: od dneška (nebo od včerejška, dokud dnešek ještě není splněný) zpět.
+    let cur = 0; const d = noon(new Date());
+    if (this.dayFrac(d) < GOAL) d.setDate(d.getDate() - 1);
+    while (cur < 3650 && this.dayFrac(d) >= GOAL) { cur++; d.setDate(d.getDate() - 1); }
+    // Nejdelší série ze všech uložených dnů.
+    const good = [];
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), m = k && /^dp-done-(\d+)-(\d+)-(\d+)$/.exec(k); if (m) { const x = new Date(+m[1], +m[2] - 1, +m[3], 12); if (this.dayFrac(x) >= GOAL) good.push(x.getTime()); } } } catch (e) {}
+    good.sort((a, b) => a - b);
+    let best = 0, run = 0;
+    good.forEach((t, i) => { run = i && Math.round((t - good[i - 1]) / 864e5) === 1 ? run + 1 : 1; best = Math.max(best, run); });
+    best = Math.max(best, cur);
+    const log = this.loadLog(), done = log.filter((x) => x.done);
+    const trainDays = {}; done.forEach((x) => { trainDays[x.date] = true; });
+    // Návrh další úrovně: poslední 2 dokončené tréninky (různé dny) na aktuální úrovni, oba čisté.
+    const last2 = done.slice(-2);
+    const ready = s.level < 3 && last2.length === 2 && last2.every((x) => x.lvl === s.level && this.isClean(x)) && last2[0].date !== last2[1].date && s.snooze !== last2[1].t;
+    const v = { cur: cur, best: best, done: done, trainDays: trainDays, ready: ready, last2: last2 };
+    this.memo = { k: mk, v: v };
+    return v;
+  }
   renderVals() {
     const s = this.state, lvl = s.level, L = this.cfg(lvl), steps = this.plan(lvl);
     const fmt = (x) => { x = Math.max(0, Math.round(x)); return Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0'); };
     const fmt2 = (x) => String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0');
     const estSec = steps.reduce((a, b) => a + (b.d || 45), 0);
     const W = '#F2F2F2', M = '#9A9CA3', F = '#6E7077';
-    // habits
-    const H = [['voda', '6:20', 'Voda 0,5 l'], ['trenink', '6:25', 'Trénink'], ['dech1', '6:38', 'Dech 5–5'], ['napoj', '6:58', 'Teplý nápoj'],
-      ['klid', '7:15', '10 min bez telefonu'], ['snidane', '8:10', 'Snídaně + Magtein + Ginkgo'], ['mag2', '13:30', 'Magtein'],
-      ['chuze', '17:30', 'Procházka 15 min'], ['zinek', '18:30', 'Večeře + zinek'], ['mg', '21:30', 'Magtein + bisglycinát 2'], ['dech2', '22:00', 'Dech 4–6']];
-    const habits = H.map(([id, t, n]) => { const d = !!s.done[id]; return { t: t, n: n, pressed: d ? 'true' : 'false',
-      ring: d ? W : '#4A4C52', fill: d ? W : 'transparent', tick: d ? '#101114' : 'transparent',
-      col: d ? F : W, deco: d ? 'line-through' : 'none', on: d, off: !d, toggle: () => { this.fx(d ? 'uncheck' : 'check'); this.setDone(id, !d); } }; });
-    const doneN = H.filter(([id]) => s.done[id]).length;
-    // week strip
-    const now = new Date(), dn = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'];
+    // habits – rozvrh podle dne (pracovní den / víkend), zmeškané = 30 min po čase a neodškrtnuté
+    const now = new Date(), nowM = s.min, H = habitsFor(now);
+    const habits = H.map(([id, t, n]) => { const d = !!s.done[id], late = !d && toMin(t) + 30 < nowM; return { t: t, n: n, pressed: d ? 'true' : 'false',
+      col: d ? F : W, deco: d ? 'line-through' : 'none', on: d, off: !d, tcol: late ? W : M, tw: late ? '700' : '400', late: late,
+      label: n + ', ' + t + (d ? ', splněno' : late ? ', zmeškáno' : ''),
+      toggle: () => { this.fx(d ? 'uncheck' : 'check'); this.setDone(id, !d); } }; });
+    const doneN = H.filter(([id]) => s.done[id]).length, lateN = habits.filter((h) => h.late).length;
+    const ringC = 2 * Math.PI * 24, dayDash = (ringC * doneN / H.length).toFixed(1) + ' ' + ringC.toFixed(1);
+    const plural = (n, a, b, c) => n === 1 ? a : n >= 2 && n <= 4 ? b : c;
+    const nx = H.find(([id, t]) => !s.done[id] && toMin(t) + 30 >= nowM), firstLate = H.find(([id, t]) => !s.done[id] && toMin(t) + 30 < nowM);
+    const pick = nx || firstLate;
+    let nowLabel = 'DNES', nowName = 'Den splněn', nowSub = 'Všech ' + H.length + ' návyků hotovo';
+    if (pick) {
+      const diff = toMin(pick[1]) - nowM;
+      nowLabel = !nx ? 'ZMEŠKANÉ' : diff > 0 ? 'ZA ' + (diff >= 60 ? Math.floor(diff / 60) + ' H' + (diff % 60 ? ' ' + (diff % 60) + ' MIN' : '') : diff + ' MIN') : 'TEĎ';
+      nowName = pick[2];
+      nowSub = pick[1] + (lateN && nx ? ' · ' + lateN + ' ' + plural(lateN, 'zmeškaný', 'zmeškané', 'zmeškaných') : '');
+    }
+    // week strip – kroužek kolem dne = podíl splněných návyků
+    const dn = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'], wC = 2 * Math.PI * 18.5;
     const mon = new Date(now); mon.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-    const week = dn.map((n, i) => { const d = new Date(mon); d.setDate(mon.getDate() + i); const today = d.toDateString() === now.toDateString();
-      let any = false; try { const o = JSON.parse(localStorage.getItem(this.key(d)) || '{}'); any = Object.values(o).some(Boolean); } catch (e) {}
-      if (today) any = doneN > 0;
-      return { n: n, d: d.getDate(), bg: today ? W : 'transparent', fg: today ? '#101114' : W, lc: today ? W : M, dot: any ? W : 'transparent' }; });
+    const week = dn.map((n, i) => { const d = new Date(mon); d.setDate(mon.getDate() + i); d.setHours(12, 0, 0, 0); const today = d.toDateString() === now.toDateString();
+      const future = !today && d > now, fr = future ? 0 : (today ? doneN / H.length : this.dayFrac(d));
+      return { n: n, d: d.getDate(), bg: today ? W : 'transparent', fg: today ? '#101114' : (future ? F : W), lc: today ? W : M,
+        track: future ? 'transparent' : '#25262B', arcOp: fr > 0 ? 1 : 0, dash: (wC * fr).toFixed(1) + ' ' + wC.toFixed(1),
+        label: dn[i] + ' ' + d.getDate() + '.' + (future ? '' : ', splněno ' + Math.round(fr * 100) + ' %') }; });
+    const st = this.stats();
+    // měsíční přehled
+    const mDate = new Date(now.getFullYear(), now.getMonth() + s.monthOff, 1, 12);
+    const mDays = new Date(mDate.getFullYear(), mDate.getMonth() + 1, 0).getDate(), lead = (mDate.getDay() + 6) % 7, cells = [];
+    for (let i = 0; i < lead; i++) cells.push({ empty: true });
+    for (let dd = 1; dd <= mDays; dd++) {
+      const d = new Date(mDate.getFullYear(), mDate.getMonth(), dd, 12), iso = this.iso(d), today = d.toDateString() === now.toDateString(), future = !today && d > now;
+      const fr = future ? 0 : this.dayFrac(d), tr = !future && (st.trainDays[iso] || !!(today ? s.done : this.loadDone(this.key(d))).trenink);
+      const bg = future || fr === 0 ? 'transparent' : fr >= 1 ? W : fr >= GOAL ? '#9A9CA3' : fr >= 0.4 ? '#4A4C52' : '#2E3036';
+      cells.push({ d: dd, bg: bg, fg: fr >= GOAL && !future ? '#101114' : future ? '#4A4C52' : W, ring: today ? W : 'transparent', dot: tr ? W : 'transparent', sel: s.selDay === iso,
+        label: dd + '. ' + (future ? '' : Math.round(fr * 100) + ' %' + (tr ? ', trénink' : '')),
+        pick: () => { if (future) return; this.fx('tap'); this.setState({ selDay: s.selDay === iso ? null : iso }); },
+        info: ['Neděle', 'Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota'][d.getDay()] + ' ' + dd + '. · ' + Math.round(fr * habitsFor(d).length) + '/' + habitsFor(d).length + ' návyků' + (tr ? ' · trénink' : '') });
+    }
+    const selCell = cells.find((c) => c.sel);
+    const trMonth = cells.filter((c) => !c.empty && c.dot === W).length;
+    // graf tréninků – posledních 10 dokončených, opakování za trénink
+    const recent = st.done.slice(-10), Lc = L;
+    const series = [['Dřepy', 'Dřepy-', Lc.r * Lc.sq], ['Kliky', 'Kliky-', Lc.r * Lc.pu]].map(([name, pre, goal]) => {
+      const vals = recent.map((x) => Object.keys(x.sets).filter((k) => k.indexOf(pre) === 0).reduce((a, k) => a + (x.sets[k] || 0), 0));
+      const max = Math.max(goal, ...vals, 1) * 1.15, n = Math.max(vals.length, 1), gap = 6, bw = Math.min(28, (300 - gap * (n - 1)) / n), x0 = 300 - (bw + gap) * vals.length + gap;
+      const sel = s.selBar != null && s.selBar < vals.length ? s.selBar : vals.length - 1;
+      return { name: name, goalY: (96 - 96 * goal / max).toFixed(1), goal: goal,
+        bars: vals.map((v, i) => { const h = Math.max(2, 96 * v / max), x = x0 + i * (bw + gap), y = 96 - h, r = Math.min(4, bw / 2, h);
+          return { d: 'M' + x.toFixed(1) + ' 96V' + (y + r).toFixed(1) + 'Q' + x.toFixed(1) + ' ' + y.toFixed(1) + ' ' + (x + r).toFixed(1) + ' ' + y.toFixed(1) + 'H' + (x + bw - r).toFixed(1) + 'Q' + (x + bw).toFixed(1) + ' ' + y.toFixed(1) + ' ' + (x + bw).toFixed(1) + ' ' + (y + r).toFixed(1) + 'V96Z',
+            fill: i === sel ? W : '#55585F', hx: (x - gap / 2).toFixed(1), hw: (bw + gap).toFixed(1), pick: () => { this.fx('tap'); this.setState({ selBar: i }); } }; }),
+        selVal: vals.length ? vals[sel] : 0, selDate: recent.length ? (() => { const p = recent[sel].date.split('-'); return +p[2] + '. ' + +p[1] + '.'; })() : '' };
+    });
+    const LN0 = { 1: 'Týden 1–2', 2: 'Týden 3–4', 3: 'Týden 5+' };
     const days = ['Neděle', 'Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota'];
     const months = ['ledna', 'února', 'března', 'dubna', 'května', 'června', 'července', 'srpna', 'září', 'října', 'listopadu', 'prosince'];
     const go = (t) => () => { if (t === s.tab) { try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (x) {} return; } this.fx('tap'); try { window.scrollTo(0, 0); } catch (x) {} this.setState({ tab: t, scrolled: false }); };
@@ -360,16 +441,27 @@ class App extends Component {
       mainTf: open ? 'scale(0.93) translateY(4px)' : 'none', mainBr: open ? 0.5 : 1, mainRad: open ? '14px' : '0px',
       barBg: s.scrolled ? 'rgba(16, 17, 20, 0.72)' : 'rgba(16, 17, 20, 0)', barBlur: s.scrolled ? 'saturate(180%) blur(20px)' : 'none',
       barLine: s.scrolled ? 'rgba(255, 255, 255, 0.08)' : 'transparent', barOp: s.scrolled ? 1 : 0,
-      tabTitle: { dnes: 'Dnes', trenink: 'Ranní okruh', dech: P[s.bPat].t, plan: 'Plán' }[s.tab],
+      tabTitle: { dnes: 'Dnes', trenink: 'Ranní okruh', dech: P[s.bPat].t, prehled: 'Přehled', plan: 'Plán' }[s.tab],
       lvX: (lvl - 1) * 100, bX: Object.keys(P).indexOf(s.bPat) * 100,
       knobDeg: (360 * f).toFixed(1),
       pFig: cur.fig || 'rest', pFigLabel: 'Ukázka provedení: ' + cur.n, isRest: cur.kind === 'rest', isHold: cur.kind === 'time',
       holdPct: (100 * (1 - f)).toFixed(1),
-      isDnes: s.tab === 'dnes', isTrenink: s.tab === 'trenink', isDech: s.tab === 'dech', isPlan: s.tab === 'plan',
-      c1: s.tab === 'dnes' ? W : F, c2: s.tab === 'trenink' ? W : F, c3: s.tab === 'dech' ? W : F, c4: s.tab === 'plan' ? W : F,
-      goDnes: go('dnes'), goTrenink: go('trenink'), goDech: go('dech'), goPlan: go('plan'),
+      isDnes: s.tab === 'dnes', isTrenink: s.tab === 'trenink', isDech: s.tab === 'dech', isPrehled: s.tab === 'prehled', isPlan: s.tab === 'plan',
+      c1: s.tab === 'dnes' ? W : F, c2: s.tab === 'trenink' ? W : F, c3: s.tab === 'dech' ? W : F, c4: s.tab === 'plan' ? W : F, c5: s.tab === 'prehled' ? W : F,
+      goDnes: go('dnes'), goTrenink: go('trenink'), goDech: go('dech'), goPlan: go('plan'), goPrehled: go('prehled'),
       dateLabel: days[now.getDay()] + ' ' + now.getDate() + '. ' + months[now.getMonth()], week: week,
-      habits: habits, doneN: doneN, totalN: H.length,
+      habits: habits, doneN: doneN, totalN: H.length, dayDash: dayDash, nowLabel: nowLabel, nowName: nowName, nowSub: nowSub, nowAll: !pick,
+      nowDone: pick ? T(() => { this.fx('check'); this.setDone(pick[0], true); }) : null, nowBtnLabel: pick ? 'Odškrtnout: ' + pick[2] : '',
+      streak: st.cur, streakTxt: plural(st.cur, 'den', 'dny', 'dní'), best: st.best, bestTxt: plural(st.best, 'den', 'dny', 'dní'), trMonth: trMonth,
+      monthTitle: ['Leden', 'Únor', 'Březen', 'Duben', 'Květen', 'Červen', 'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec'][mDate.getMonth()] + ' ' + mDate.getFullYear(),
+      cells: cells, selInfo: selCell ? selCell.info : 'Klepni na den pro detail.', canNext: s.monthOff < 0,
+      monthPrev: T(() => this.setState({ monthOff: s.monthOff - 1, selDay: null })), monthNext: () => { if (s.monthOff < 0) { this.fx('tap'); this.setState({ monthOff: s.monthOff + 1, selDay: null }); } },
+      series: series, hasRuns: recent.length > 0,
+      runsTxt: !recent.length ? 'Zatím žádný dokončený trénink' : 'Opakování · ' + (recent.length === 1 ? 'poslední trénink' : recent.length <= 4 ? 'poslední ' + recent.length + ' tréninky' : 'posledních ' + recent.length + ' tréninků') + ' · čistá rána ' + (st.last2.length ? st.last2.map((x) => this.isClean(x) ? '✓' : '–').join(' ') : '–'),
+      lvlReady: st.ready, nextLvl: LN0[Math.min(3, lvl + 1)],
+      lvlUp: T(() => { this.saveCfg({ level: Math.min(3, lvl + 1) }); }), lvlLater: T(() => { this.saveCfg({ snooze: st.last2.length ? st.last2[1].t : 0 }); }),
+      planWork: s.planMode === 'prace', planX: s.planMode === 'prace' ? 0 : 100,
+      planModes: [['prace', 'Pracovní den'], ['vikend', 'Víkend']].map(([k, n]) => ({ n: n, pressed: s.planMode === k ? 'true' : 'false', fg: s.planMode === k ? '#101114' : '#C9CBD0', pick: T(() => this.setState({ planMode: k })) })),
       lvShort: LN[lvl].toUpperCase(), wMin: Math.round(estSec / 60), restClock: fmt(L.rest),
       levels: [1, 2, 3].map((k) => ({ n: LN[k], pressed: k === lvl ? 'true' : 'false', fg: k === lvl ? '#101114' : '#C9CBD0', pick: T(() => this.saveCfg({ level: k })) })),
       exList: [
@@ -410,21 +502,7 @@ class App extends Component {
       dataInfo: (() => { let d = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('dp-done-') === 0) d++; } } catch (e) {}
         const t = this.loadLog().filter((x) => x.done).length; return d + ' ' + (d === 1 ? 'den' : d >= 2 && d <= 4 ? 'dny' : 'dní') + ' · ' + t + ' ' + (t === 1 ? 'trénink' : t >= 2 && t <= 4 ? 'tréninky' : 'tréninků'); })(),
       dataMsg: s.dataMsg,
-      morning: [
-        { t: '06:20', a: 'Vstávání', b: '0,5 l vlažné vody · rozsvítit' }, { t: '06:25', a: 'Trénink', b: '~10 min podle timeru' },
-        { t: '06:38', a: 'Dech 5–5', b: '5 min' }, { t: '06:43', a: 'Sprcha a příprava', b: 'souběh s přítelkyní' },
-        { t: '06:58', a: 'Teplý nápoj', b: 'káva nebo čaj, v klidu' }, { t: '07:15', a: '10 min pro sebe', b: 'bez telefonu' },
-        { t: '07:50', a: 'Odjezd', b: 'Poděbrady → Velký Osek' }, { t: '08:10', a: 'Snídaně v práci', b: 'Magtein 1 kapsle + Ginkgo' }],
-      evening: [
-        { t: '17:30', a: 'Procházka 15 min', b: 'hned po příjezdu, telefon v kapse' }, { t: '18:30', a: 'Večeře + zinek', b: 'zinek vždy s jídlem' },
-        { t: '21:30', a: 'Hořčík', b: 'Magtein 1 + bisglycinát 2 kapsle' }, { t: '22:00', a: 'Dech 4–6', b: 'obrazovky pryč, 5 min a spát' }],
-      supps: [
-        { t: '8:15', a: 'Magtein 1 + Ginkgo', b: 'se snídaní v práci' }, { t: '13:30', a: 'Magtein 1 kapsle', b: '(Ashwagandha k jídlu)' },
-        { t: '18:30', a: 'Zinek', b: 'k večeři' }, { t: '21:30', a: 'Magtein 1 + bisglycinát 2', b: '30 min před spaním' }],
-      food: [
-        { n: 'Snídaně v práci', t: 'Řecký jogurt bílý · Emco Super mysli bez cukru · 2 kiwi nebo zralý banán.' },
-        { n: 'Svačina', t: 'Celozrnná houska · Leerdammer, šunka ≥ 90 % masa nebo cottage · paprika, okurka, rajčata.' },
-        { n: 'Přes den', t: 'Zhruba 2 l tekutin. Bílkovin máš dost, hlídej vlákninu.' }]
+      morning: TIMELINE[s.planMode].morning, evening: TIMELINE[s.planMode].evening, supps: TIMELINE[s.planMode].supps, food: FOOD
     };
   }
   render() {
@@ -548,10 +626,24 @@ ${v.isDnes ? html`
 ${(v.week || []).map((w, $index) => html`
 <div style="display: flex; flex-direction: column; align-items: center; gap: 6px">
 <div style="font-size: 13px; color: ${w.lc}; font-weight: 600">${w.n}</div>
-<div style="width: 40px; height: 40px; border-radius: 50%; background: ${w.bg}; color: ${w.fg}; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 700">${w.d}</div>
-<div style="width: 5px; height: 5px; border-radius: 50%; background: ${w.dot}"></div>
+<div role="img" aria-label=${w.label} style="position: relative; width: 42px; height: 42px">
+<svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true" style="position: absolute; inset: 0; transform: rotate(-90deg)"><circle cx="21" cy="21" r="18.5" fill="none" stroke=${w.track} stroke-width="2.5"></circle><circle class="arc" cx="21" cy="21" r="18.5" fill="none" stroke="#F2F2F2" stroke-width="2.5" stroke-linecap="round" stroke-opacity=${w.arcOp} stroke-dasharray=${w.dash}></circle></svg>
+<div style="position: absolute; inset: 5px; border-radius: 50%; background: ${w.bg}; color: ${w.fg}; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums">${w.d}</div>
+</div>
 </div>
 `)}
+</div>
+<div style="background: #1A1B1F; border: 1px solid #25262B; border-radius: 22px; padding: 14px 14px 14px 16px; display: grid; grid-template-columns: 56px minmax(0, 1fr) 48px; gap: 14px; align-items: center">
+<div role="img" aria-label=${'Splněno ' + v.doneN + ' z ' + v.totalN} style="position: relative; width: 56px; height: 56px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true" style="transform: rotate(-90deg)"><circle cx="28" cy="28" r="24" fill="none" stroke="#2E3036" stroke-width="5"></circle><circle class="arc" cx="28" cy="28" r="24" fill="none" stroke="#F2F2F2" stroke-width="5" stroke-linecap="round" stroke-opacity=${v.doneN > 0 ? 1 : 0} stroke-dasharray=${v.dayDash}></circle></svg>
+<div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums">${v.doneN}</div>
+</div>
+<div style="min-width: 0" aria-live="polite">
+<div style="font-size: 12px; font-weight: 700; letter-spacing: 0.12em; color: #9A9CA3">${v.nowLabel}</div>
+<div style="font-size: 19px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.2; margin-top: 2px">${v.nowName}</div>
+<div style="font-size: 14px; color: #9A9CA3; margin-top: 1px; font-variant-numeric: tabular-nums">${v.nowSub}</div>
+</div>
+${v.nowAll ? html`<span style="width: 48px; height: 48px; border-radius: 50%; background: #F2F2F2; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#101114" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>` : html`<button type="button" onClick=${v.nowDone} aria-label=${v.nowBtnLabel} style="width: 48px; height: 48px; border: 2px solid #4A4C52; border-radius: 50%; background: none; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#9A9CA3" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>`}
 </div>
 <div style="position: relative; overflow: hidden; background: #1A1B1F; border: 1px solid #25262B; border-radius: 22px; padding: 20px 18px 18px; display: flex; flex-direction: column; gap: 16px">
 <svg width="230" height="230" viewBox="0 0 230 230" aria-hidden="true" style="position: absolute; right: -60px; top: -50px"><circle cx="115" cy="115" r="110" fill="none" stroke="#25262B" stroke-width="2"></circle><circle cx="115" cy="115" r="80" fill="none" stroke="#25262B" stroke-width="18"></circle><circle cx="115" cy="115" r="46" fill="none" stroke="#2E3036" stroke-width="2"></circle><circle cx="115" cy="115" r="16" fill="#25262B"></circle></svg>
@@ -559,6 +651,7 @@ ${(v.week || []).map((w, $index) => html`
 <div style="font-size: 13px; font-weight: 700; letter-spacing: 0.14em; color: #9A9CA3">RÁNO / ${v.lvShort}</div>
 <div style="font-size: 38px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.02; margin-top: 6px">Ranní<br />okruh</div>
 <div style="font-size: 15px; color: #9A9CA3; margin-top: 8px">4 cviky · ${v.wMin} min · vlastní váha</div>
+${v.lvlReady ? html`<div style="font-size: 14px; font-weight: 700; margin-top: 8px">↑ Připraven na ${v.nextLvl}</div>` : null}
 </div>
 <button type="button" onClick=${v.startPlayer} style="position: relative; border: 0; background: #F2F2F2; color: #101114; border-radius: 14px; min-height: 56px; font-size: 18px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 10px"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="#101114"></path></svg>Začít trénink</button>
 </div>
@@ -566,14 +659,14 @@ ${(v.week || []).map((w, $index) => html`
 <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px"><h2>Dnešní plán</h2><span style="font-size: 17px; color: #9A9CA3; font-variant-numeric: tabular-nums">${v.doneN}/${v.totalN}</span></div>
 <div style="background: #1A1B1F; border-radius: 14px; padding-left: 16px; overflow: hidden">
 ${(v.habits || []).map((h, $index) => html`
-<button type="button" class="row" onClick=${h.toggle} aria-pressed=${h.pressed} style="width: 100%; border: 0; border-bottom: 0.5px solid #2E3036; background: none; min-height: 52px; padding: 8px 16px 8px 0; display: grid; grid-template-columns: 56px minmax(0, 1fr) 28px; gap: 8px; align-items: center; text-align: left">
-<span style="font-size: 15px; color: #9A9CA3; font-variant-numeric: tabular-nums">${h.t}</span>
+<button type="button" class="row" onClick=${h.toggle} aria-pressed=${h.pressed} aria-label=${h.label} style="width: 100%; border: 0; border-bottom: 0.5px solid #2E3036; background: none; min-height: 52px; padding: 8px 16px 8px 0; display: grid; grid-template-columns: 56px minmax(0, 1fr) 28px; gap: 8px; align-items: center; text-align: left">
+<span style="font-size: 15px; color: ${h.tcol}; font-weight: ${h.tw}; font-variant-numeric: tabular-nums">${h.t}</span>
 <span style="font-size: 17px; font-weight: 500; color: ${h.col}; text-decoration: ${h.deco}">${h.n}</span>
 <span style="display: flex; justify-content: flex-end">${h.on ? html`<span class="pop" style="width: 26px; height: 26px; border-radius: 50%; background: #F2F2F2; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#101114" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>` : null}${h.off ? html`<span style="width: 26px; height: 26px; border-radius: 50%; box-sizing: border-box; border: 2px solid #4A4C52"></span>` : null}</span>
 </button>
 `)}
 </div>
-<p style="font-size: 13px; color: #6E7077; text-align: center; margin-top: 12px">Klepnutím odškrtneš. Tečka pod dnem = něco splněno.</p>
+<p style="font-size: 13px; color: #6E7077; text-align: center; margin-top: 12px">Klepnutím odškrtneš. Kroužek kolem dne ukazuje, kolik je splněno. Tučný čas = zmeškané.</p>
 </div>
 </div>
 ` : null}
@@ -581,6 +674,15 @@ ${(v.habits || []).map((h, $index) => html`
 ${v.isTrenink ? html`
 <div class="fade" style="display: flex; flex-direction: column; gap: 18px">
 <div><div style="font-size: 13px; font-weight: 700; letter-spacing: 0.14em; color: #9A9CA3">RÁNO / VLASTNÍ VÁHA</div><h1 style="margin-top: 4px">Ranní okruh</h1></div>
+${v.lvlReady ? html`
+<div class="fade" style="background: #1A1B1F; border: 1px solid #2E3036; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+<div><div style="font-size: 12px; font-weight: 700; letter-spacing: 0.12em; color: #9A9CA3">DALŠÍ ÚROVEŇ</div><div style="font-size: 20px; font-weight: 800; letter-spacing: -0.02em; margin-top: 2px">2 čistá rána v řadě</div><div style="font-size: 14px; color: #9A9CA3; margin-top: 2px">Všechny série na cíli. Můžeš přejít na ${v.nextLvl}.</div></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<button type="button" onClick=${v.lvlLater} style="border: 1px solid #2E3036; background: #25262B; border-radius: 14px; min-height: 48px; font-size: 16px; font-weight: 700">Zatím ne</button>
+<button type="button" onClick=${v.lvlUp} style="border: 0; background: #F2F2F2; color: #101114; border-radius: 14px; min-height: 48px; font-size: 16px; font-weight: 800">Přejít</button>
+</div>
+</div>
+` : null}
 <div style="position: relative; background: #1A1B1F; border-radius: 10px; padding: 3px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr))">
 <div style="position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3); border-radius: 8px; background: #F2F2F2; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); transform: translateX(${v.lvX}%); transition: transform 320ms cubic-bezier(.2,.8,.2,1)"></div>
 ${(v.levels || []).map((l, $index) => html`
@@ -627,9 +729,62 @@ ${(v.pats || []).map((b, $index) => html`
 </div>
 ` : null}
 
+${v.isPrehled ? html`
+<div class="fade" style="display: flex; flex-direction: column; gap: 18px">
+<div><div style="font-size: 13px; font-weight: 700; letter-spacing: 0.14em; color: #9A9CA3">POKROK</div><h1 style="margin-top: 4px">Přehled</h1></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+<div style="background: #1A1B1F; border-radius: 16px; padding: 14px 12px"><div style="font-size: 13px; color: #9A9CA3">Série</div><div style="font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums">${v.streak}</div><div style="font-size: 13px; color: #9A9CA3">${v.streakTxt} v řadě</div></div>
+<div style="background: #1A1B1F; border-radius: 16px; padding: 14px 12px"><div style="font-size: 13px; color: #9A9CA3">Nejdelší</div><div style="font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums">${v.best}</div><div style="font-size: 13px; color: #9A9CA3">${v.bestTxt}</div></div>
+<div style="background: #1A1B1F; border-radius: 16px; padding: 14px 12px"><div style="font-size: 13px; color: #9A9CA3">Tréninky</div><div style="font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums">${v.trMonth}</div><div style="font-size: 13px; color: #9A9CA3">v měsíci</div></div>
+</div>
+<p style="font-size: 13px; color: #6E7077; margin-top: -8px">Den se počítá do série, když splníš aspoň 3/4 návyků.</p>
+<div style="background: #1A1B1F; border-radius: 18px; padding: 12px 12px 14px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center">
+<button type="button" class="seg" onClick=${v.monthPrev} aria-label="Předchozí měsíc" style="width: 44px; height: 44px; border: 0; background: none; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6l6 6" fill="none" stroke="#F2F2F2" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+<h2 style="text-align: center; font-size: 18px">${v.monthTitle}</h2>
+<button type="button" class="seg" onClick=${v.monthNext} aria-label="Další měsíc" aria-disabled=${v.canNext ? 'false' : 'true'} style="width: 44px; height: 44px; border: 0; background: none; display: flex; align-items: center; justify-content: center; opacity: ${v.canNext ? 1 : 0.25}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6l-6 6" fill="none" stroke="#F2F2F2" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+</div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; font-size: 12px; font-weight: 600; color: #6E7077"><span>Po</span><span>Út</span><span>St</span><span>Čt</span><span>Pá</span><span>So</span><span>Ne</span></div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 4px">
+${(v.cells || []).map((c) => c.empty ? html`<span></span>` : html`
+<button type="button" class="seg" onClick=${c.pick} aria-label=${c.label} aria-pressed=${c.sel ? 'true' : 'false'} style="border: 0; background: none; min-height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0">
+<span style="width: 34px; height: 34px; box-sizing: border-box; border-radius: 50%; background: ${c.bg}; color: ${c.fg}; border: 1.5px solid ${c.sel ? '#F2F2F2' : c.ring}; outline: ${c.sel ? '2px solid #F2F2F2' : 'none'}; outline-offset: 1px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; transition: background-color 200ms">${c.d}</span>
+<span style="width: 4px; height: 4px; border-radius: 50%; background: ${c.dot}"></span>
+</button>
+`)}
+</div>
+<div style="font-size: 14px; color: ${v.selInfo.indexOf('Klepni') === 0 ? '#6E7077' : '#F2F2F2'}; text-align: center; min-height: 20px" aria-live="polite">${v.selInfo}</div>
+<div style="display: flex; justify-content: center; align-items: center; gap: 6px; font-size: 12px; color: #9A9CA3; flex-wrap: wrap">
+<span>Méně</span><span style="width: 12px; height: 12px; border-radius: 50%; background: #2E3036"></span><span style="width: 12px; height: 12px; border-radius: 50%; background: #4A4C52"></span><span style="width: 12px; height: 12px; border-radius: 50%; background: #9A9CA3"></span><span style="width: 12px; height: 12px; border-radius: 50%; background: #F2F2F2"></span><span>Vše</span>
+<span style="margin-left: 10px; width: 4px; height: 4px; border-radius: 50%; background: #F2F2F2"></span><span>trénink</span>
+</div>
+</div>
+<div style="background: #1A1B1F; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+<div><h2>Tréninky</h2><div style="font-size: 13px; color: #9A9CA3">${v.runsTxt}</div></div>
+${v.hasRuns ? (v.series || []).map((g) => html`
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 15px; font-weight: 700">${g.name}</span><span style="font-size: 13px; color: #9A9CA3; font-variant-numeric: tabular-nums"><b style="color: #F2F2F2; font-size: 17px">${g.selVal}</b> · ${g.selDate}</span></div>
+<svg viewBox="0 -2 300 100" width="100%" height="100" preserveAspectRatio="none" role="img" aria-label=${g.name + ': ' + g.selVal + ' opakování, ' + g.selDate + ', cíl ' + g.goal}>
+<line x1="0" y1="96" x2="300" y2="96" stroke="#2E3036" stroke-width="1"></line>
+<line x1="0" y1=${g.goalY} x2="300" y2=${g.goalY} stroke="#6E7077" stroke-width="1" stroke-dasharray="3 4"></line>
+${g.bars.map((b) => html`<path d=${b.d} fill=${b.fill}></path><rect x=${b.hx} y="-2" width=${b.hw} height="100" fill="transparent" onClick=${b.pick} style="cursor: pointer"></rect>`)}
+</svg>
+<div style="font-size: 12px; color: #6E7077">Čárkovaně cíl úrovně: ${g.goal} · klepni na sloupec</div>
+</div>
+`) : html`<p style="font-size: 14px; color: #9A9CA3">Po prvním dokončeném tréninku tu uvidíš, jak rosteš.</p>`}
+</div>
+</div>
+` : null}
+
 ${v.isPlan ? html`
 <div class="fade" style="display: flex; flex-direction: column; gap: 18px">
-<div><div style="font-size: 13px; font-weight: 700; letter-spacing: 0.14em; color: #9A9CA3">PONDĚLÍ AŽ PÁTEK</div><h1 style="margin-top: 4px">Plán</h1></div>
+<div><div style="font-size: 13px; font-weight: 700; letter-spacing: 0.14em; color: #9A9CA3">ROZVRH DNE</div><h1 style="margin-top: 4px">Plán</h1></div>
+<div style="position: relative; background: #1A1B1F; border-radius: 10px; padding: 3px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr))">
+<div style="position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 2); border-radius: 8px; background: #F2F2F2; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); transform: translateX(${v.planX}%); transition: transform 320ms cubic-bezier(.2,.8,.2,1)"></div>
+${(v.planModes || []).map((m) => html`
+<button type="button" class="seg" onClick=${m.pick} aria-pressed=${m.pressed} style="position: relative; border: 0; border-radius: 8px; min-height: 40px; background: none; color: ${m.fg}; font-size: 14px; font-weight: 600; transition: color 200ms">${m.n}</button>
+`)}
+</div>
 <div style="display: flex; flex-direction: column">
 <h2 style="margin-bottom: 4px">Ráno</h2>
 ${(v.morning || []).map((m, $index) => html`
@@ -678,6 +833,14 @@ ${(v.settings || []).map((o, $index) => html`
 `)}
 </div>
 <div style="background: #1A1B1F; border-radius: 18px; padding: 8px 16px; display: flex; flex-direction: column">
+<h2 style="padding: 8px 0 4px">Připomínky</h2>
+<a href="pripominky.ics" target="_blank" rel="noopener" class="row" style="text-decoration: none; color: #F2F2F2; border-top: 0.5px solid #2E3036; min-height: 60px; display: grid; grid-template-columns: minmax(0, 1fr) 24px; gap: 12px; align-items: center">
+<span><span style="display: block; font-size: 16px; font-weight: 600">Přidat do Kalendáře</span><span style="display: block; font-size: 13px; color: #9A9CA3">Upozornění na každý návyk · pracovní dny i víkend</span></span>
+<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M12 13v5M9.5 15.5h5" fill="none" stroke="#9A9CA3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+</a>
+<p style="font-size: 13px; color: #6E7077; padding: 4px 0 10px">Otevře se Kalendář, potvrď „Přidat vše“. Jednotlivé připomínky pak upravíš nebo smažeš přímo v Kalendáři.</p>
+</div>
+<div style="background: #1A1B1F; border-radius: 18px; padding: 8px 16px; display: flex; flex-direction: column">
 <h2 style="padding: 8px 0 4px">Data</h2>
 <button type="button" class="row" onClick=${v.exportData} style="border: 0; border-top: 0.5px solid #2E3036; background: none; min-height: 60px; display: grid; grid-template-columns: minmax(0, 1fr) 24px; gap: 12px; align-items: center; text-align: left">
 <span><span style="display: block; font-size: 16px; font-weight: 600">Zálohovat data</span><span style="display: block; font-size: 13px; color: #9A9CA3">${v.dataInfo}</span></span>
@@ -694,11 +857,12 @@ ${(v.settings || []).map((o, $index) => html`
 ` : null}
 
 </div>
-<nav class="glass" aria-label="Navigace" style="position: sticky; bottom: 0; z-index: 10; background: rgba(16, 17, 20, 0.72); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-top: 0.5px solid rgba(255, 255, 255, 0.08); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px 8px max(20px, env(safe-area-inset-bottom))">
-<button type="button" class="tab" onClick=${v.goDnes} aria-label="Dnes" style="border: 0; background: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: ${v.c1}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5V20h-5v-6h-6v6H4z" fill="none" stroke=${v.c1} stroke-width="2" stroke-linejoin="round"></path></svg><span style="font-size: 12px; font-weight: 600">Dnes</span></button>
-<button type="button" class="tab" onClick=${v.goTrenink} style="border: 0; background: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: ${v.c2}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7v10M3 9.5v5M18 7v10M21 9.5v5M6 12h12" fill="none" stroke=${v.c2} stroke-width="2" stroke-linecap="round"></path></svg><span style="font-size: 12px; font-weight: 600">Trénink</span></button>
-<button type="button" class="tab" onClick=${v.goDech} style="border: 0; background: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: ${v.c3}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3" fill="none" stroke=${v.c3} stroke-width="2" stroke-linecap="round"></path></svg><span style="font-size: 12px; font-weight: 600">Dech</span></button>
-<button type="button" class="tab" onClick=${v.goPlan} style="border: 0; background: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: ${v.c4}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" fill="none" stroke=${v.c4} stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span style="font-size: 12px; font-weight: 600">Plán</span></button>
+<nav class="glass" aria-label="Navigace" style="position: sticky; bottom: 0; z-index: 10; background: rgba(16, 17, 20, 0.72); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-top: 0.5px solid rgba(255, 255, 255, 0.08); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 4px max(20px, env(safe-area-inset-bottom))">
+<button type="button" class="tab" onClick=${v.goDnes} aria-current=${v.isDnes ? 'page' : null} style="border: 0; background: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: ${v.c1}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5V20h-5v-6h-6v6H4z" fill="none" stroke=${v.c1} stroke-width="2" stroke-linejoin="round"></path></svg><span style="font-size: 12px; font-weight: 600">Dnes</span></button>
+<button type="button" class="tab" onClick=${v.goTrenink} aria-current=${v.isTrenink ? 'page' : null} style="border: 0; background: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: ${v.c2}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7v10M3 9.5v5M18 7v10M21 9.5v5M6 12h12" fill="none" stroke=${v.c2} stroke-width="2" stroke-linecap="round"></path></svg><span style="font-size: 12px; font-weight: 600">Trénink</span></button>
+<button type="button" class="tab" onClick=${v.goDech} aria-current=${v.isDech ? 'page' : null} style="border: 0; background: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: ${v.c3}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3" fill="none" stroke=${v.c3} stroke-width="2" stroke-linecap="round"></path></svg><span style="font-size: 12px; font-weight: 600">Dech</span></button>
+<button type="button" class="tab" onClick=${v.goPrehled} aria-current=${v.isPrehled ? 'page' : null} style="border: 0; background: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: ${v.c5}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V13M10 20V8M15 20V11M20 20V4" fill="none" stroke=${v.c5} stroke-width="2.2" stroke-linecap="round"></path></svg><span style="font-size: 12px; font-weight: 600">Přehled</span></button>
+<button type="button" class="tab" onClick=${v.goPlan} aria-current=${v.isPlan ? 'page' : null} style="border: 0; background: none; min-height: 52px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: ${v.c4}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" fill="none" stroke=${v.c4} stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span style="font-size: 12px; font-weight: 600">Plán</span></button>
 </nav>
 </div>
 

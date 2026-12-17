@@ -5,16 +5,18 @@ Osobní PWA (webová aplikace na plochu iPhonu) pro Patrika: ranní trénink vla
 ## Jak aplikace funguje
 - Bez build kroku: `index.html` načte `app.js` jako ES modul. UI je Preact + htm z `vendor/htm-preact.js` (lokální kopie, žádné CDN – kvůli offline režimu).
 - `app.js`: jedna komponenta `App`. Data a odvozené hodnoty počítá `renderVals()`, šablona je v `render()`.
-- Záložky: Dnes (týdenní pruh, karta tréninku, checklist 11 návyků), Trénink (úrovně Týden 1–2 / 3–4 / 5+, seznam cviků), Dech (5–5, 4–6, box), Plán (časová osa, doplňky, jídlo, nastavení Zvuk a vibrace).
+- `data.js`: rozvrh dne – návyky (`HABITS.prace` / `HABITS.vikend`, stejná ID), časová osa, doplňky, jídlo. Víkend = sobota a neděle. **Po změně časů spusť `node scripts/make-ics.mjs`** – přegeneruje `pripominky.ics` (připomínky do Kalendáře, odkaz v Plán → Připomínky).
+- Záložky: Dnes (týdenní pruh s kroužky splnění, karta „Teď“ s dalším návykem a kroužkem dne, karta tréninku, checklist 11 návyků – tučný čas = zmeškané, 30 min po čase), Trénink (úrovně Týden 1–2 / 3–4 / 5+, návrh další úrovně, seznam cviků), Dech (5–5, 4–6, box), Přehled (série dní, měsíc, graf tréninků), Plán (pracovní den / víkend, doplňky, jídlo, připomínky, zvuk a vibrace, záloha dat).
+- Série: den se počítá od 3/4 splněných návyků (`GOAL`). Čisté ráno = dokončený trénink se všemi sériemi dřepů a kliků na cíli úrovně; po 2 čistých ránech v řadě (různé dny) appka nabídne další úroveň (`stats()`, odložení `snooze` v `dp-settings`).
 - Přehrávač tréninku je vysouvací panel (sheet) – zavírá se stažením dolů nebo šipkou. Kroky: rozcvička 4 × 30 s, kola (dřepy a kliky na opakování, plank na čas, pauza), hluboký dřep.
 - Animované postavy cviků: `figPose()` (pózy) + `ik()` (kinematika 2 kloubů) + `drawFig()`; kreslí se do každého `svg[data-fig]` přes `requestAnimationFrame`.
 - Zvuk: Web Audio (`tone()`, `fx()`). Vibrace: `navigator.vibrate`, na iOS skrytý přepínač `#dp-hap` (funguje jen při klepnutí).
-- Data: `localStorage` – `dp-done-RRRR-M-D` (odškrtnuté návyky po dnech), `dp-settings` (zvuk, vibrace, úroveň tréninku `level`), `dp-log` (pole tréninků `{ date, t, lvl, sec, done, sets }`, max 500). Klíče neměnit, jinak se ztratí historie.
+- Data: `localStorage` – `dp-done-RRRR-M-D` (odškrtnuté návyky po dnech), `dp-settings` (zvuk, vibrace, úroveň tréninku `level`, odložený návrh úrovně `snooze`), `dp-log` (pole tréninků `{ date, t, lvl, sec, done, sets }`, max 500). Klíče neměnit, jinak se ztratí historie.
 - Den se hlídá v `syncDay()` (každý tik a při návratu do appky) – odškrtnutí se vždy zapisují do dnešního dne, i když appka zůstala otevřená přes půlnoc.
 - Časovače (trénink i dech) počítají ze skutečného času (`Date.now`): `pEnd` / `pRem` (zbývající čas kroku), `elAcc` + `elSince` (uplynulý čas), `bStart` (začátek dechu). Tik běží 4× za sekundu, stav se mění jen při změně zobrazené hodnoty.
 - Záloha: Plán → Data. Export všech klíčů `dp-*` do JSON (`{ app: 'denni-plan', v: 1, at, data }`) přes sdílení / stažení, import s potvrzením.
 - Při opuštění aplikace se trénink i dech pozastaví; během běhu drží displej rozsvícený (Wake Lock).
-- `sw.js`: service worker, síť první a při výpadku cache. **Při každém vydání zvyš `CACHE` (denni-plan-v1 → v2 …).**
+- `sw.js`: service worker, síť první a při výpadku cache. **Při každém vydání zvyš `CACHE` (denni-plan-v1 → v2 …).** Nový soubor appky přidej do `ASSETS`.
 
 ## Design
 - Černá / šedá / bílá: pozadí #101114, karty #1A1B1F, zvýšené #25262B, linky #2E3036, text #F2F2F2, tlumený #9A9CA3, slabý #6E7077. Akcent je bílá – žádné barevné akcenty.
