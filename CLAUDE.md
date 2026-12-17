@@ -18,11 +18,13 @@ Osobní PWA (webová aplikace na plochu iPhonu) pro Patrika: ranní trénink vla
 - Den se hlídá v `syncDay()` (každý tik a při návratu do appky) – odškrtnutí se vždy zapisují do dnešního dne, i když appka zůstala otevřená přes půlnoc.
 - Časovače (trénink i dech) počítají ze skutečného času (`Date.now`): `pEnd` / `pRem` (zbývající čas kroku), `elAcc` + `elSince` (uplynulý čas), `bStart` (začátek dechu). Tik běží 4× za sekundu, stav se mění jen při změně zobrazené hodnoty.
 - Záloha: Plán → Data. Export všech klíčů `dp-*` do JSON (`{ app: 'denni-plan', v: 1, at, data }`) přes sdílení / stažení, import s potvrzením.
+- Odolnost: `loadLog()` a `loadDone()` vadné záznamy přeskočí (appka nesmí spadnout kvůli poškozeným datům). Appka žádá o trvalé úložiště (`navigator.storage.persist`).
+- Přístupnost: přehrávač je `role="dialog"`, fokus jde do něj a po zavření zpět na tlačítko. `aria-live` jen na věcech, které se nemění každou sekundu (fáze dechu, ne odpočet).
 - Při opuštění aplikace se trénink i dech pozastaví; během běhu drží displej rozsvícený (Wake Lock).
-- `sw.js`: service worker, síť první a při výpadku cache. **Při každém vydání zvyš `CACHE` (denni-plan-v1 → v2 …).** Nový soubor appky přidej do `ASSETS`.
+- `sw.js`: service worker, síť první; při výpadku nebo po 3 s bez odpovědi (slabý signál) vrátí uloženou verzi a novou dotáhne na pozadí. **Při každém vydání zvyš `CACHE` (denni-plan-v1 → v2 …).** Nový soubor appky přidej do `ASSETS`.
 
 ## Design
-- Černá / šedá / bílá: pozadí #101114, karty #1A1B1F, zvýšené #25262B, linky #2E3036, text #F2F2F2, tlumený #9A9CA3, slabý #6E7077. Akcent je bílá – žádné barevné akcenty.
+- Černá / šedá / bílá: pozadí #101114, karty #1A1B1F, zvýšené #25262B, linky #2E3036, text #F2F2F2, tlumený #9A9CA3, slabý #85878E (kontrast ≥ 4.5 : 1 i na kartě). Akcent je bílá – žádné barevné akcenty.
 - Apple styl: systémové písmo (-apple-system), velké nadpisy, průsvitná lišta, odezva na stisk (scale 0.96), pružné přechody, respektuje Omezit pohyb a průhlednost.
 - Dotykové cíle ≥ 44 px, `env(safe-area-inset-*)` pro výřez a spodní lištu.
 

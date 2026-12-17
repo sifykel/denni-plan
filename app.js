@@ -26,7 +26,7 @@ class App extends Component {
   key(d) { return 'dp-done-' + d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
   iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   nowMin() { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
-  loadDone(k) { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } }
+  loadDone(k) { try { const o = JSON.parse(localStorage.getItem(k) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }
   // Po půlnoci (nebo po návratu do appky druhý den) načti odškrtnutí nového dne.
   syncDay() { const k = this.key(new Date()); if (k !== this.state.day) this.setState({ day: k, done: this.loadDone(k) }); }
   componentDidMount() {
@@ -49,8 +49,8 @@ class App extends Component {
       navigator.wakeLock.request('screen').then((l) => { this.wl = l; l.addEventListener('release', () => { this.wl = null; }); }).catch(() => {}).finally(() => { this.wlBusy = false; });
     } else if (!want && this.wl) { try { this.wl.release(); } catch (e) {} this.wl = null; }
     const sh = s.pOn ? document.getElementById('dp-sheet') : null;
-    if (sh && !this.sheetInit) { this.sheetInit = true; this.openSheet(sh); }
-    if (!s.pOn && this.sheetInit) { this.sheetInit = false; this.sheetY = 0; cancelAnimationFrame(this.spRaf); this.spRaf = 0; }
+    if (sh && !this.sheetInit) { this.sheetInit = true; this.opener = document.activeElement; this.openSheet(sh); const b = sh.querySelector('button'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {} }
+    if (!s.pOn && this.sheetInit) { this.sheetInit = false; this.sheetY = 0; cancelAnimationFrame(this.spRaf); this.spRaf = 0; const o = this.opener; this.opener = null; if (o && o.isConnected) try { o.focus({ preventScroll: true }); } catch (e) {} }
   }
   componentWillUnmount() { clearInterval(this.iv); window.removeEventListener('scroll', this.onScroll); cancelAnimationFrame(this.raf); document.removeEventListener('visibilitychange', this.onVis); }
   figPose(k, t) {
@@ -113,13 +113,13 @@ class App extends Component {
     el.hd.setAttribute('cx', f1(hc[0])); el.hd.setAttribute('cy', f1(hc[1]));
   }
   figLoop(ts) {
-    let reduce = false; try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
-    const t = reduce ? 1.2 : ts / 1000;
-    document.querySelectorAll('svg[data-fig]').forEach((svg) => { try { this.drawFig(svg, svg.getAttribute('data-fig'), t); } catch (e) {} });
+    const reduce = this.reduced(), t = reduce ? 1.2 : ts / 1000;
+    // Při Omezit pohyb jsou postavy statické: kreslí se jen nově vykreslené (bez data-drawn).
+    document.querySelectorAll(reduce ? 'svg[data-fig]:not([data-drawn])' : 'svg[data-fig]').forEach((svg) => { try { this.drawFig(svg, svg.getAttribute('data-fig'), t); if (reduce) svg.setAttribute('data-drawn', ''); } catch (e) {} });
     if (this.state.bOn) { try { this.breathFrame(reduce); } catch (e) {} }
     this.raf = requestAnimationFrame((x) => this.figLoop(x));
   }
-  reduced() { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
+  reduced() { if (this.mq === undefined) { try { this.mq = window.matchMedia('(prefers-reduced-motion: reduce)'); } catch (e) { this.mq = null; } } return !!(this.mq && this.mq.matches); }
   // Pružina (Apple: response = rychlost v s, damping = tlumení; 1 = bez překmitu). Vždy startuje z aktuální polohy a rychlosti.
   spring(el, to, v0, response, damping, onDone) {
     cancelAnimationFrame(this.spRaf);
@@ -237,7 +237,17 @@ class App extends Component {
     if (all && !was && v) this.celebrate();
   }
   // Historie tréninků: dp-log = pole { date, t, lvl, sec, done, sets: { 'Dřepy-1': 12, … } }.
-  loadLog() { try { const a = JSON.parse(localStorage.getItem('dp-log') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  // Načtení historie s očištěním: vadné záznamy (např. z ruční úpravy nebo staré zálohy) se přeskočí, aby appka nespadla.
+  loadLog() {
+    let a = []; try { a = JSON.parse(localStorage.getItem('dp-log') || '[]'); } catch (e) {}
+    if (!Array.isArray(a)) return [];
+    const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
+    return a.filter((x) => x && typeof x === 'object' && typeof x.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).map((x) => {
+      const sets = {}; if (x.sets && typeof x.sets === 'object' && !Array.isArray(x.sets)) Object.keys(x.sets).forEach((k) => { if (typeof x.sets[k] === 'number' && isFinite(x.sets[k])) sets[k] = x.sets[k]; });
+      const lvl = num(x.lvl, 1);
+      return { date: x.date, t: num(x.t, 0), lvl: lvl >= 1 && lvl <= 3 ? Math.round(lvl) : 1, sec: num(x.sec, 0), done: !!x.done, sets: sets };
+    });
+  }
   saveSession(done) {
     const s = this.state;
     if (!done && !Object.keys(s.log).length) return;
@@ -410,7 +420,7 @@ class App extends Component {
     const fmt = (x) => { x = Math.max(0, Math.round(x)); return Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0'); };
     const fmt2 = (x) => String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0');
     const estSec = steps.reduce((a, b) => a + (b.d || 45), 0);
-    const W = '#F2F2F2', M = '#9A9CA3', F = '#6E7077';
+    const W = '#F2F2F2', M = '#9A9CA3', F = '#85878E';
     // habits – rozvrh podle dne (pracovní den / víkend), zmeškané = 30 min po čase a neodškrtnuté
     const now = new Date(), nowM = s.min, H = habitsFor(now);
     const habits = H.map(([id, t, n]) => { const d = !!s.done[id], late = !d && toMin(t) + 30 < nowM; return { t: t, n: n, pressed: d ? 'true' : 'false',
@@ -446,7 +456,7 @@ class App extends Component {
       const d = new Date(mDate.getFullYear(), mDate.getMonth(), dd, 12), iso = this.iso(d), today = d.toDateString() === now.toDateString(), future = !today && d > now;
       const fr = future ? 0 : this.dayFrac(d), tr = !future && (st.trainDays[iso] || !!(today ? s.done : this.loadDone(this.key(d))).trenink);
       const bg = future || fr === 0 ? 'transparent' : fr >= 1 ? W : fr >= GOAL ? '#9A9CA3' : fr >= 0.4 ? '#4A4C52' : '#2E3036';
-      cells.push({ d: dd, bg: bg, fg: fr >= GOAL && !future ? '#101114' : future ? '#4A4C52' : W, ring: today ? W : 'transparent', dot: tr ? W : 'transparent', sel: s.selDay === iso,
+      cells.push({ d: dd, bg: bg, fg: fr >= GOAL && !future ? '#101114' : future ? '#6E7077' : W, ring: today ? W : 'transparent', dot: tr ? W : 'transparent', sel: s.selDay === iso,
         label: dd + '. ' + (future ? '' : Math.round(fr * 100) + ' %' + (tr ? ', trénink' : '')),
         pick: () => { if (future) return; this.fx('tap'); this.setState({ selDay: s.selDay === iso ? null : iso }); },
         info: ['Neděle', 'Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota'][d.getDay()] + ' ' + dd + '. · ' + Math.round(fr * habitsFor(d).length) + '/' + habitsFor(d).length + ' návyků' + (tr ? ' · trénink' : '') });
@@ -564,7 +574,7 @@ class App extends Component {
 <label id="dp-hap" aria-hidden="true" style="position: fixed; left: 50%; top: 50%; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; z-index: -1"><input type="checkbox" switch="" tabindex="-1" /></label>
 
 ${v.showPlayer ? html`
-<div id="dp-sheet" class="sheet" style="position: fixed; left: 0; right: 0; bottom: 0; top: 10px; z-index: 30; background: #101114; border-radius: 14px 14px 0 0; box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6); overflow-y: auto; display: flex; justify-content: center">
+<div id="dp-sheet" class="sheet" role="dialog" aria-modal="true" aria-label="Trénink" style="position: fixed; left: 0; right: 0; bottom: 0; top: 10px; z-index: 30; background: #101114; border-radius: 14px 14px 0 0; box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6); overflow-y: auto; display: flex; justify-content: center">
 <div style="width: 100%; max-width: 480px; min-height: 100%; box-sizing: border-box; padding: 8px 20px max(26px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 16px">
 <div onPointerDown=${v.dragDown} onPointerMove=${v.dragMove} onPointerUp=${v.dragUp} onPointerCancel=${v.dragUp} style="touch-action: none; display: flex; flex-direction: column; gap: 10px">
 <div style="width: 38px; height: 5px; border-radius: 3px; background: #3A3C42; align-self: center"></div>
@@ -632,7 +642,7 @@ ${v.isRest ? html`
 <svg width="270" height="270" viewBox="0 0 270 270" aria-hidden="true">
 <circle cx="135" cy="135" r="122" fill="none" stroke="#25262B" stroke-width="12"></circle>
 <circle cx="135" cy="135" r="122" fill="none" stroke="#F2F2F2" stroke-width="12" stroke-linecap="round" stroke-dasharray=${v.arcDash} transform="rotate(-90 135 135)" style="transition: stroke-dasharray 1s linear"></circle>
-<path d=${v.tickShort} fill="none" stroke="#3A3C42" stroke-width="1.4" stroke-linecap="round"></path><path d=${v.tickLong} fill="none" stroke="#6E7077" stroke-width="2.4" stroke-linecap="round"></path>
+<path d=${v.tickShort} fill="none" stroke="#3A3C42" stroke-width="1.4" stroke-linecap="round"></path><path d=${v.tickLong} fill="none" stroke="#85878E" stroke-width="2.4" stroke-linecap="round"></path>
 <g style="transform: rotate(${v.knobDeg}deg); transform-origin: 135px 135px; transition: transform 1s linear"><circle cx="135" cy="13" r="9" fill="#F2F2F2" stroke="#101114" stroke-width="3"></circle></g>
 </svg>
 <div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center"><div style="font-size: 62px; font-weight: 800; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums">${v.pClock}</div><div style="font-size: 20px; color: #9A9CA3; margin-top: 4px">z ${v.pDurClock}</div></div>
@@ -691,7 +701,7 @@ ${v.cele ? html`<span class="wave" aria-hidden="true"></span><span class="wave w
 <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true" style="transform: rotate(-90deg)"><circle cx="28" cy="28" r="24" fill="none" stroke="#2E3036" stroke-width="5"></circle><circle class="arc" cx="28" cy="28" r="24" fill="none" stroke="#F2F2F2" stroke-width="5" stroke-linecap="round" stroke-opacity=${v.doneN > 0 ? 1 : 0} stroke-dasharray=${v.dayDash}></circle></svg>
 <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums">${v.doneN}</div>
 </div>
-<div style="min-width: 0" aria-live="polite">
+<div style="min-width: 0">
 <div style="font-size: 12px; font-weight: 700; letter-spacing: 0.12em; color: #9A9CA3">${v.nowLabel}</div>
 <div style="font-size: 19px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.2; margin-top: 2px">${v.nowName}</div>
 <div style="font-size: 14px; color: #9A9CA3; margin-top: 1px; font-variant-numeric: tabular-nums">${v.nowSub}</div>
@@ -719,7 +729,7 @@ ${(v.habits || []).map((h, $index) => html`
 </button>
 `)}
 </div>
-<p style="font-size: 13px; color: #6E7077; text-align: center; margin-top: 12px">Klepnutím odškrtneš. Kroužek kolem dne ukazuje, kolik je splněno. Tučný čas = zmeškané.</p>
+<p style="font-size: 13px; color: #85878E; text-align: center; margin-top: 12px">Klepnutím odškrtneš. Kroužek kolem dne ukazuje, kolik je splněno. Tučný čas = zmeškané.</p>
 </div>
 </div>
 ` : null}
@@ -739,7 +749,7 @@ ${v.lvlReady ? html`
 <div style="position: relative; background: #1A1B1F; border-radius: 10px; padding: 3px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr))">
 <div style="position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3); border-radius: 8px; background: #F2F2F2; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); transform: translateX(${v.lvX}%); transition: transform 320ms cubic-bezier(.2,.8,.2,1)"></div>
 ${(v.levels || []).map((l, $index) => html`
-<button type="button" class="seg" onClick=${l.pick} aria-pressed=${l.pressed} style="position: relative; border: 0; border-radius: 8px; min-height: 40px; background: none; color: ${l.fg}; font-size: 14px; font-weight: 600; transition: color 200ms">${l.n}</button>
+<button type="button" class="seg" onClick=${l.pick} aria-pressed=${l.pressed} style="position: relative; border: 0; border-radius: 8px; min-height: 44px; background: none; color: ${l.fg}; font-size: 14px; font-weight: 600; transition: color 200ms">${l.n}</button>
 `)}
 </div>
 <div style="display: flex; flex-direction: column">
@@ -774,7 +784,7 @@ ${(v.pats || []).map((b, $index) => html`
 <div style="position: relative; width: 280px; height: 280px; display: flex; align-items: center; justify-content: center">
 <svg width="280" height="280" viewBox="0 0 270 270" aria-hidden="true" style="position: absolute; inset: 0"><path d=${v.tickShort} fill="none" stroke="#25262B" stroke-width="1.4" stroke-linecap="round"></path><path d=${v.tickLong} fill="none" stroke="#3A3C42" stroke-width="2.4" stroke-linecap="round"></path><circle id="dp-br" cx="135" cy="135" r="122" fill="none" stroke="#F2F2F2" stroke-width="3" stroke-linecap="round" stroke-dasharray="0 767" transform="rotate(-90 135 135)" style=${v.bOn ? '' : 'opacity: 0; transition: opacity 300ms'}></circle></svg>
 <div id="dp-bc" style=${v.bOn ? 'position: absolute; width: 196px; height: 196px; border-radius: 50%; background: #25262B; will-change: transform, opacity' : 'position: absolute; width: 196px; height: 196px; border-radius: 50%; background: #25262B; transform: scale(0.6); transition: transform 700ms cubic-bezier(.23,1,.32,1)'}></div>
-<div style="position: relative; text-align: center" aria-live="polite"><div style="font-size: 30px; font-weight: 800; letter-spacing: -0.02em">${v.bPhase}</div>
+<div style="position: relative; text-align: center"><div aria-live="polite" style="font-size: 30px; font-weight: 800; letter-spacing: -0.02em">${v.bPhase}</div>
 ${v.bOn ? html`<div style="font-size: 44px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums" aria-hidden="true">${v.bPhLeft}</div><div style="font-size: 14px; color: #9A9CA3; font-variant-numeric: tabular-nums">zbývá ${v.bClock}</div>` : html`<div style="font-size: 16px; color: #9A9CA3; font-variant-numeric: tabular-nums">${v.bClock}</div>`}</div>
 </div>
 </div>
@@ -791,14 +801,14 @@ ${v.isPrehled ? html`
 <div style="background: #1A1B1F; border-radius: 16px; padding: 14px 12px"><div style="font-size: 13px; color: #9A9CA3">Nejdelší</div><div style="font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums">${v.best}</div><div style="font-size: 13px; color: #9A9CA3">${v.bestTxt}</div></div>
 <div style="background: #1A1B1F; border-radius: 16px; padding: 14px 12px"><div style="font-size: 13px; color: #9A9CA3">Tréninky</div><div style="font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums">${v.trMonth}</div><div style="font-size: 13px; color: #9A9CA3">v měsíci</div></div>
 </div>
-<p style="font-size: 13px; color: #6E7077; margin-top: -8px">Den se počítá do série, když splníš aspoň 3/4 návyků.</p>
+<p style="font-size: 13px; color: #85878E; margin-top: -8px">Den se počítá do série, když splníš aspoň 3/4 návyků.</p>
 <div style="background: #1A1B1F; border-radius: 18px; padding: 12px 12px 14px; display: flex; flex-direction: column; gap: 10px">
 <div style="display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center">
 <button type="button" class="seg" onClick=${v.monthPrev} aria-label="Předchozí měsíc" style="width: 44px; height: 44px; border: 0; background: none; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6l6 6" fill="none" stroke="#F2F2F2" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
 <h2 style="text-align: center; font-size: 18px">${v.monthTitle}</h2>
 <button type="button" class="seg" onClick=${v.monthNext} aria-label="Další měsíc" aria-disabled=${v.canNext ? 'false' : 'true'} style="width: 44px; height: 44px; border: 0; background: none; display: flex; align-items: center; justify-content: center; opacity: ${v.canNext ? 1 : 0.25}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6l-6 6" fill="none" stroke="#F2F2F2" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
 </div>
-<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; font-size: 12px; font-weight: 600; color: #6E7077"><span>Po</span><span>Út</span><span>St</span><span>Čt</span><span>Pá</span><span>So</span><span>Ne</span></div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; font-size: 12px; font-weight: 600; color: #85878E"><span>Po</span><span>Út</span><span>St</span><span>Čt</span><span>Pá</span><span>So</span><span>Ne</span></div>
 <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 4px">
 ${(v.cells || []).map((c) => c.empty ? html`<span></span>` : html`
 <button type="button" class="seg" onClick=${c.pick} aria-label=${c.label} aria-pressed=${c.sel ? 'true' : 'false'} style="border: 0; background: none; min-height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0">
@@ -807,7 +817,7 @@ ${(v.cells || []).map((c) => c.empty ? html`<span></span>` : html`
 </button>
 `)}
 </div>
-<div style="font-size: 14px; color: ${v.selInfo.indexOf('Klepni') === 0 ? '#6E7077' : '#F2F2F2'}; text-align: center; min-height: 20px" aria-live="polite">${v.selInfo}</div>
+<div style="font-size: 14px; color: ${v.selInfo.indexOf('Klepni') === 0 ? '#85878E' : '#F2F2F2'}; text-align: center; min-height: 20px" aria-live="polite">${v.selInfo}</div>
 <div style="display: flex; justify-content: center; align-items: center; gap: 6px; font-size: 12px; color: #9A9CA3; flex-wrap: wrap">
 <span>Méně</span><span style="width: 12px; height: 12px; border-radius: 50%; background: #2E3036"></span><span style="width: 12px; height: 12px; border-radius: 50%; background: #4A4C52"></span><span style="width: 12px; height: 12px; border-radius: 50%; background: #9A9CA3"></span><span style="width: 12px; height: 12px; border-radius: 50%; background: #F2F2F2"></span><span>Vše</span>
 <span style="margin-left: 10px; width: 4px; height: 4px; border-radius: 50%; background: #F2F2F2"></span><span>trénink</span>
@@ -820,10 +830,10 @@ ${v.hasRuns ? (v.series || []).map((g) => html`
 <div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 15px; font-weight: 700">${g.name}</span><span style="font-size: 13px; color: #9A9CA3; font-variant-numeric: tabular-nums"><b style="color: #F2F2F2; font-size: 17px">${g.selVal}</b> · ${g.selDate}</span></div>
 <svg viewBox="0 -2 300 100" width="100%" height="100" preserveAspectRatio="none" role="img" aria-label=${g.name + ': ' + g.selVal + ' opakování, ' + g.selDate + ', cíl ' + g.goal}>
 <line x1="0" y1="96" x2="300" y2="96" stroke="#2E3036" stroke-width="1"></line>
-<line x1="0" y1=${g.goalY} x2="300" y2=${g.goalY} stroke="#6E7077" stroke-width="1" stroke-dasharray="3 4"></line>
+<line x1="0" y1=${g.goalY} x2="300" y2=${g.goalY} stroke="#85878E" stroke-width="1" stroke-dasharray="3 4"></line>
 ${g.bars.map((b) => html`<path d=${b.d} fill=${b.fill}></path><rect x=${b.hx} y="-2" width=${b.hw} height="100" fill="transparent" onClick=${b.pick} style="cursor: pointer"></rect>`)}
 </svg>
-<div style="font-size: 12px; color: #6E7077">Čárkovaně cíl úrovně: ${g.goal} · klepni na sloupec</div>
+<div style="font-size: 12px; color: #85878E">Čárkovaně cíl úrovně: ${g.goal} · klepni na sloupec</div>
 </div>
 `) : html`<p style="font-size: 14px; color: #9A9CA3">Po prvním dokončeném tréninku tu uvidíš, jak rosteš.</p>`}
 </div>
@@ -836,7 +846,7 @@ ${v.isPlan ? html`
 <div style="position: relative; background: #1A1B1F; border-radius: 10px; padding: 3px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr))">
 <div style="position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 2); border-radius: 8px; background: #F2F2F2; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); transform: translateX(${v.planX}%); transition: transform 320ms cubic-bezier(.2,.8,.2,1)"></div>
 ${(v.planModes || []).map((m) => html`
-<button type="button" class="seg" onClick=${m.pick} aria-pressed=${m.pressed} style="position: relative; border: 0; border-radius: 8px; min-height: 40px; background: none; color: ${m.fg}; font-size: 14px; font-weight: 600; transition: color 200ms">${m.n}</button>
+<button type="button" class="seg" onClick=${m.pick} aria-pressed=${m.pressed} style="position: relative; border: 0; border-radius: 8px; min-height: 44px; background: none; color: ${m.fg}; font-size: 14px; font-weight: 600; transition: color 200ms">${m.n}</button>
 `)}
 </div>
 <div style="display: flex; flex-direction: column">
@@ -867,7 +877,7 @@ ${(v.supps || []).map((s, $index) => html`
 `)}
 <div style="margin-top: 6px">
 <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px"><span style="font-weight: 700">Hořčík celkem</span><span style="color: #9A9CA3"><b style="color: #F2F2F2">294 mg</b> / limit 350</span></div>
-<div style="display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: #25262B"><div style="width: 41%; background: #F2F2F2"></div><div style="width: 43%; background: #6E7077"></div></div>
+<div style="display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: #25262B"><div style="width: 41%; background: #F2F2F2"></div><div style="width: 43%; background: #85878E"></div></div>
 <div style="display: flex; gap: 14px; font-size: 12px; color: #9A9CA3; margin-top: 6px"><span>Magtein 144 mg</span><span>Bisglycinát 150 mg</span></div>
 </div>
 </div>
@@ -892,7 +902,7 @@ ${(v.settings || []).map((o, $index) => html`
 <span><span style="display: block; font-size: 16px; font-weight: 600">Přidat do Kalendáře</span><span style="display: block; font-size: 13px; color: #9A9CA3">Upozornění na každý návyk · pracovní dny i víkend</span></span>
 <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M12 13v5M9.5 15.5h5" fill="none" stroke="#9A9CA3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
 </a>
-<p style="font-size: 13px; color: #6E7077; padding: 4px 0 10px">Otevře se Kalendář, potvrď „Přidat vše“. Jednotlivé připomínky pak upravíš nebo smažeš přímo v Kalendáři.</p>
+<p style="font-size: 13px; color: #85878E; padding: 4px 0 10px">Otevře se Kalendář, potvrď „Přidat vše“. Jednotlivé připomínky pak upravíš nebo smažeš přímo v Kalendáři.</p>
 </div>
 <div style="background: #1A1B1F; border-radius: 18px; padding: 8px 16px; display: flex; flex-direction: column">
 <h2 style="padding: 8px 0 4px">Data</h2>
@@ -905,7 +915,7 @@ ${(v.settings || []).map((o, $index) => html`
 <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 10.5L12 15l4.5-4.5M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" fill="none" stroke="#9A9CA3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
 </button>
 <input id="dp-import" type="file" accept="application/json,.json" onChange=${v.importData} style="display: none" />
-<p role="status" aria-live="polite" style="font-size: 13px; color: ${v.dataMsg ? '#F2F2F2' : '#6E7077'}; padding: 4px 0 10px; transition: color 200ms">${v.dataMsg || 'Data jsou jen v tomto telefonu. Zálohu si ulož do Souborů nebo na iCloud.'}</p>
+<p role="status" aria-live="polite" style="font-size: 13px; color: ${v.dataMsg ? '#F2F2F2' : '#85878E'}; padding: 4px 0 10px; transition: color 200ms">${v.dataMsg || 'Data jsou jen v tomto telefonu. Zálohu si ulož do Souborů nebo na iCloud.'}</p>
 </div>
 </div>
 ` : null}
@@ -929,4 +939,8 @@ render(html`<${App} />`, document.getElementById('app'));
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+}
+// Požádej o trvalé úložiště, aby systém historii nesmazal při nedostatku místa.
+if (navigator.storage && navigator.storage.persist) {
+  navigator.storage.persisted().then((p) => { if (!p) navigator.storage.persist(); }).catch(() => {});
 }
