@@ -1,0 +1,17 @@
+body{margin:0;background:#101114;-webkit-font-smoothing:antialiased}
+a{color:#F2F2F2}a:hover{color:#FFFFFF}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation;-webkit-user-select:none;user-select:none;transition:transform 140ms cubic-bezier(.2,.8,.2,1),opacity 140ms,background-color 200ms}
+button:active{transform:scale(0.96);opacity:0.85}
+.row:active{transform:none;opacity:1;background:#25262B!important}
+.seg:active,.tab:active{transform:scale(0.92);opacity:0.7}
+h1{margin:0;font-size:34px;font-weight:700;letter-spacing:-0.022em;line-height:1.08}
+h2{margin:0;font-size:20px;font-weight:700;letter-spacing:-0.015em}
+p{margin:0}
+.fade{animation:dpFade 260ms cubic-bezier(.2,.8,.2,1)}
+.pop{animation:dpPop 320ms cubic-bezier(.2,.9,.3,1.25)}
+.sheet{animation:dpSheet 440ms cubic-bezier(.32,.72,0,1)}
+@keyframes dpFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes dpPop{from{transform:scale(0.5)}to{transform:scale(1)}}
+@keyframes dpSheet{from{transform:translateY(100%)}to{transform:translateY(0)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (prefers-reduced-transparency:reduce){.glass{background:#101114!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}

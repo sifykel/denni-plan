@@ -1,0 +1,40 @@
+# Denní plán – kontext projektu pro Claude Code
+
+Osobní PWA (webová aplikace na plochu iPhonu) pro Patrika: ranní trénink vlastní vahou, dechové cvičení, denní návyky a plán dne. Rozhraní je česky.
+
+## Jak aplikace funguje
+- Bez build kroku: `index.html` načte `app.js` jako ES modul. UI je Preact + htm z `vendor/htm-preact.js` (lokální kopie, žádné CDN – kvůli offline režimu).
+- `app.js`: jedna komponenta `App`. Data a odvozené hodnoty počítá `renderVals()`, šablona je v `render()`.
+- Záložky: Dnes (týdenní pruh, karta tréninku, checklist 11 návyků), Trénink (úrovně Týden 1–2 / 3–4 / 5+, seznam cviků), Dech (5–5, 4–6, box), Plán (časová osa, doplňky, jídlo, nastavení Zvuk a vibrace).
+- Přehrávač tréninku je vysouvací panel (sheet) – zavírá se stažením dolů nebo šipkou. Kroky: rozcvička 4 × 30 s, kola (dřepy a kliky na opakování, plank na čas, pauza), hluboký dřep.
+- Animované postavy cviků: `figPose()` (pózy) + `ik()` (kinematika 2 kloubů) + `drawFig()`; kreslí se do každého `svg[data-fig]` přes `requestAnimationFrame`.
+- Zvuk: Web Audio (`tone()`, `fx()`). Vibrace: `navigator.vibrate`, na iOS skrytý přepínač `#dp-hap` (funguje jen při klepnutí).
+- Data: `localStorage` – `dp-done-RRRR-M-D` (odškrtnuté návyky po dnech), `dp-settings` (zvuk, vibrace). Klíče neměnit, jinak se ztratí historie.
+- Při opuštění aplikace se trénink i dech pozastaví; během běhu drží displej rozsvícený (Wake Lock).
+- `sw.js`: service worker, síť první a při výpadku cache. **Při každém vydání zvyš `CACHE` (denni-plan-v1 → v2 …).**
+
+## Design
+- Černá / šedá / bílá: pozadí #101114, karty #1A1B1F, zvýšené #25262B, linky #2E3036, text #F2F2F2, tlumený #9A9CA3, slabý #6E7077. Akcent je bílá – žádné barevné akcenty.
+- Apple styl: systémové písmo (-apple-system), velké nadpisy, průsvitná lišta, odezva na stisk (scale 0.96), pružné přechody, respektuje Omezit pohyb a průhlednost.
+- Dotykové cíle ≥ 44 px, `env(safe-area-inset-*)` pro výřez a spodní lištu.
+
+## Lokální test
+```
+python3 -m http.server 8000
+```
+Na Macu otevři http://localhost:8000. Na iPhonu ve stejné Wi-Fi otevři http://<IP Macu>:8000 (IP: `ipconfig getifaddr en0`). Service worker a „Přidat na plochu“ v plné verzi fungují až na https (GitHub Pages).
+
+## Nasazení na GitHub Pages
+První nastavení (jednou):
+1. Patrik se přihlásí: `gh auth login` (GitHub.com → HTTPS → přihlášení v prohlížeči). Pokud `gh` chybí: `brew install gh`.
+2. `git init -b main && git add . && git commit -m "Denní plán v1"`
+3. `gh repo create denni-plan --public --source=. --push`
+4. Zapnout Pages z větve main, kořen:
+   `gh api -X POST repos/{owner}/denni-plan/pages -f "source[branch]=main" -f "source[path]=/"`
+5. Adresa: `https://<github-uživatel>.github.io/denni-plan/` (první zveřejnění trvá 1–2 minuty, stav: `gh api repos/{owner}/denni-plan/pages`).
+
+Každá další úprava: zvýšit `CACHE` v `sw.js` → commit → `git push`. Před pushem vždy ukázat Patrikovi, co se mění, a počkat na souhlas.
+
+## Pozor
+- Repozitář i web jsou veřejné. Odškrtnutí zůstávají jen v telefonu. Neukládej do repa nic citlivého.
+- Komunikace s Patrikem: česky, stručně, strukturovaně.
