@@ -218,8 +218,8 @@ export function screen(v, timeline, calendar, settings) {
 }
 
 function exercisePreview(v) {
-  return html`<div class="demo-frame" key=${v.pFig}>
-    <div class="moving">
+  return html`<div class="demo-frame">
+    <div class="moving" key=${v.pFig}>
       <canvas id="dp-athlete" width="820" height="640" data-pose=${v.pFig}
         role="img" aria-label=${v.pFigLabel}></canvas>
       <span class="demo-error">Ukázku se nepodařilo načíst</span>
@@ -265,7 +265,7 @@ export function player(v) {
           ${v.isRest ? html`<span>z ${v.pDurClock}</span>` : html`<b>${v.pClock}</b>`}
           <button class="round glass" onClick=${v.plus15} aria-label="Přidat 15 sekund">+15 s</button>
         </div>
-        ${v.isHold && html`<div class="timebar" key=${v.pName}><i style=${{width:v.holdPct+'%'}}></i></div>`}`}
+        ${v.isHold && html`<div class="timebar"><i key=${v.pName} style=${{width:v.holdPct+'%'}}></i></div>`}`}
         <footer><button class="primary" onClick=${v.isReps ? v.logSet : v.nextStep}>${v.isReps ? 'Zapsat sérii' : v.skipLabel}</button>
           <p>Další: ${v.nextName}  ·  ${v.nextSub}</p></footer>`}
     </div>
