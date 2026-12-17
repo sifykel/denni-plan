@@ -175,7 +175,7 @@ class App extends Component {
     const a = d.h[0], b = d.h[d.h.length - 1], v = (b.y - a.y) / Math.max(1, b.t - a.t) * 1000;
     const proj = d.y + (v / 1000) * 0.99 / (1 - 0.99), H = d.el.offsetHeight || 800;
     if (proj > H * 0.3 && v > -100) this.closeSheet(v);
-    else { this.spring(d.el, 0, v, 0.36, Math.abs(v) > 300 ? 0.82 : 1); this.fx('tap'); }
+    else { this.spring(d.el, 0, v, 0.36, Math.abs(v) > 300 ? 0.82 : 1); }
   }
   closeSheet(v, after) {
     const el = document.getElementById('dp-sheet');
@@ -216,9 +216,10 @@ class App extends Component {
   }
   fx(k) {
     const S = this.state.snd;
-    if (k === 'tap') { if (S) this.tone(1400, 0.03, 0.04); this.buzz(8); }
+    // Zvuk jen tam, kde nese informaci: odškrtnutí, splnění, pokyny při tréninku a dechu. Navigace a běžná tlačítka jsou tichá.
+    if (k === 'hold') { if (S) this.tone(1400, 0.03, 0.04); this.buzz(8); }
     else if (k === 'check') { if (S) { this.tone(880, 0.08, 0.12); this.tone(1320, 0.14, 0.1, 0.07); } this.buzz(15); }
-    else if (k === 'uncheck') { if (S) this.tone(520, 0.07, 0.08); this.buzz(8); }
+    else if (k === 'uncheck') { this.buzz(8); }
     else if (k === 'count') { if (S) this.tone(660, 0.12, 0.14); this.buzz(20); }
     else if (k === 'go') { if (S) this.tone(880, 0.22, 0.2); this.buzz([30, 40, 30]); }
     else if (k === 'rest') { if (S) this.tone(523, 0.3, 0.16); this.buzz(40); }
@@ -234,7 +235,8 @@ class App extends Component {
     try { localStorage.setItem(k, JSON.stringify(done)); } catch (e) {}
     const H = habitsFor(new Date()), was = H.every(([h]) => (k === this.state.day ? this.state.done : {})[h]), all = H.every(([h]) => done[h]);
     this.setState({ day: k, done: done, lastChk: v ? id : null });
-    if (all && !was && v) this.celebrate();
+    if (all && !was && v) { this.celebrate(); return true; }
+    return false;
   }
   // Historie tréninků: dp-log = pole { date, t, lvl, sec, done, sets: { 'Dřepy-1': 12, … } }.
   // Načtení historie s očištěním: vadné záznamy (např. z ruční úpravy nebo staré zálohy) se přeskočí, aby appka nespadla.
@@ -306,7 +308,7 @@ class App extends Component {
   celebrate() {
     clearTimeout(this.celeT);
     this.setState({ cele: true });
-    setTimeout(() => this.fx('done'), 120);
+    this.fx('done');
     this.celeT = setTimeout(() => this.setState({ cele: false }), 1800);
   }
   flash(m) { clearTimeout(this.msgT); this.setState({ dataMsg: m }); this.msgT = setTimeout(() => this.setState({ dataMsg: '' }), 3500); }
@@ -347,7 +349,7 @@ class App extends Component {
   enterPhase(i) {
     const P = this.pats()[this.state.bPat].ph, p = P[i % P.length];
     const sc = p[2] === 'in' ? 1.3 : p[2] === 'out' ? 0.6 : this.state.bScale;
-    this.fx(p[2] === 'hold' ? 'tap' : p[2]);
+    this.fx(p[2]);
     this.setState({ bPh: i, bPhLeft: p[1], bScale: sc, bDur: p[1] });
   }
   // Běží 4× za sekundu; stav se mění jen při změně zobrazené sekundy nebo fáze.
@@ -426,7 +428,7 @@ class App extends Component {
     const habits = H.map(([id, t, n]) => { const d = !!s.done[id], late = !d && toMin(t) + 30 < nowM; return { t: t, n: n, pressed: d ? 'true' : 'false',
       col: d ? F : W, deco: d ? 'line-through' : 'none', on: d, off: !d, anim: d && s.lastChk === id, tcol: late ? W : M, tw: late ? '700' : '400', late: late,
       label: n + ', ' + t + (d ? ', splněno' : late ? ', zmeškáno' : ''),
-      toggle: () => { this.fx(d ? 'uncheck' : 'check'); this.setDone(id, !d); } }; });
+      toggle: () => { if (!this.setDone(id, !d)) this.fx(d ? 'uncheck' : 'check'); } }; });
     const doneN = H.filter(([id]) => s.done[id]).length, lateN = habits.filter((h) => h.late).length;
     const ringC = 2 * Math.PI * 24, dayDash = (ringC * doneN / H.length).toFixed(1) + ' ' + ringC.toFixed(1);
     const plural = (n, a, b, c) => n === 1 ? a : n >= 2 && n <= 4 ? b : c;
@@ -458,7 +460,7 @@ class App extends Component {
       const bg = future || fr === 0 ? 'transparent' : fr >= 1 ? W : fr >= GOAL ? '#9A9CA3' : fr >= 0.4 ? '#4A4C52' : '#2E3036';
       cells.push({ d: dd, bg: bg, fg: fr >= GOAL && !future ? '#101114' : future ? '#6E7077' : W, ring: today ? W : 'transparent', dot: tr ? W : 'transparent', sel: s.selDay === iso,
         label: dd + '. ' + (future ? '' : Math.round(fr * 100) + ' %' + (tr ? ', trénink' : '')),
-        pick: () => { if (future) return; this.fx('tap'); this.setState({ selDay: s.selDay === iso ? null : iso }); },
+        pick: () => { if (future) return; this.setState({ selDay: s.selDay === iso ? null : iso }); },
         info: ['Neděle', 'Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota'][d.getDay()] + ' ' + dd + '. · ' + Math.round(fr * habitsFor(d).length) + '/' + habitsFor(d).length + ' návyků' + (tr ? ' · trénink' : '') });
     }
     const selCell = cells.find((c) => c.sel);
@@ -472,14 +474,14 @@ class App extends Component {
       return { name: name, goalY: (96 - 96 * goal / max).toFixed(1), goal: goal,
         bars: vals.map((v, i) => { const h = Math.max(2, 96 * v / max), x = x0 + i * (bw + gap), y = 96 - h, r = Math.min(4, bw / 2, h);
           return { d: 'M' + x.toFixed(1) + ' 96V' + (y + r).toFixed(1) + 'Q' + x.toFixed(1) + ' ' + y.toFixed(1) + ' ' + (x + r).toFixed(1) + ' ' + y.toFixed(1) + 'H' + (x + bw - r).toFixed(1) + 'Q' + (x + bw).toFixed(1) + ' ' + y.toFixed(1) + ' ' + (x + bw).toFixed(1) + ' ' + (y + r).toFixed(1) + 'V96Z',
-            fill: i === sel ? W : '#55585F', hx: (x - gap / 2).toFixed(1), hw: (bw + gap).toFixed(1), pick: () => { this.fx('tap'); this.setState({ selBar: i }); } }; }),
+            fill: i === sel ? W : '#55585F', hx: (x - gap / 2).toFixed(1), hw: (bw + gap).toFixed(1), pick: () => { this.setState({ selBar: i }); } }; }),
         selVal: vals.length ? vals[sel] : 0, selDate: recent.length ? (() => { const p = recent[sel].date.split('-'); return +p[2] + '. ' + +p[1] + '.'; })() : '' };
     });
     const LN0 = { 1: 'Týden 1–2', 2: 'Týden 3–4', 3: 'Týden 5+' };
     const days = ['Neděle', 'Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota'];
     const months = ['ledna', 'února', 'března', 'dubna', 'května', 'června', 'července', 'srpna', 'září', 'října', 'listopadu', 'prosince'];
-    const go = (t) => () => { if (s.lastChk) this.setState({ lastChk: null }); if (t === s.tab) { try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (x) {} return; } this.fx('tap'); try { window.scrollTo(0, 0); } catch (x) {} this.setState({ tab: t, scrolled: false }); };
-    const T = (fn) => () => { this.fx('tap'); fn(); };
+    const go = (t) => () => { if (s.lastChk) this.setState({ lastChk: null }); if (t === s.tab) { try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (x) {} return; } try { window.scrollTo(0, 0); } catch (x) {} this.setState({ tab: t, scrolled: false }); };
+    const T = (fn) => () => fn();
     const LN = { 1: 'Týden 1–2', 2: 'Týden 3–4', 3: 'Týden 5+' };
     // player
     const cur = steps[Math.min(s.pIdx, steps.length - 1)], nxt = steps[s.pIdx + 1];
@@ -513,11 +515,11 @@ class App extends Component {
       goDnes: go('dnes'), goTrenink: go('trenink'), goDech: go('dech'), goPlan: go('plan'), goPrehled: go('prehled'),
       dateLabel: days[now.getDay()] + ' ' + now.getDate() + '. ' + months[now.getMonth()], week: week,
       cele: s.cele, habits: habits, doneN: doneN, totalN: H.length, dayDash: dayDash, nowLabel: nowLabel, nowName: nowName, nowSub: nowSub, nowAll: !pick,
-      nowDone: pick ? T(() => { this.fx('check'); this.setDone(pick[0], true); }) : null, nowBtnLabel: pick ? 'Odškrtnout: ' + pick[2] : '',
+      nowDone: pick ? T(() => { if (!this.setDone(pick[0], true)) this.fx('check'); }) : null, nowBtnLabel: pick ? 'Odškrtnout: ' + pick[2] : '',
       streak: st.cur, streakTxt: plural(st.cur, 'den', 'dny', 'dní'), best: st.best, bestTxt: plural(st.best, 'den', 'dny', 'dní'), trMonth: trMonth,
       monthTitle: ['Leden', 'Únor', 'Březen', 'Duben', 'Květen', 'Červen', 'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec'][mDate.getMonth()] + ' ' + mDate.getFullYear(),
       cells: cells, selInfo: selCell ? selCell.info : 'Klepni na den pro detail.', canNext: s.monthOff < 0,
-      monthPrev: T(() => this.setState({ monthOff: s.monthOff - 1, selDay: null })), monthNext: () => { if (s.monthOff < 0) { this.fx('tap'); this.setState({ monthOff: s.monthOff + 1, selDay: null }); } },
+      monthPrev: T(() => this.setState({ monthOff: s.monthOff - 1, selDay: null })), monthNext: () => { if (s.monthOff < 0) { this.setState({ monthOff: s.monthOff + 1, selDay: null }); } },
       series: series, hasRuns: recent.length > 0,
       runsTxt: !recent.length ? 'Zatím žádný dokončený trénink' : 'Opakování · ' + (recent.length === 1 ? 'poslední trénink' : recent.length <= 4 ? 'poslední ' + recent.length + ' tréninky' : 'posledních ' + recent.length + ' tréninků') + ' · čistá rána ' + (st.last2.length ? st.last2.map((x) => this.isClean(x) ? '✓' : '–').join(' ') : '–'),
       lvlReady: st.ready, nextLvl: LN0[Math.min(3, lvl + 1)],
@@ -533,8 +535,8 @@ class App extends Component {
         { i: '04', fig: 'plank', n: 'Plank', s: 'Pánev podsadit', v: L.r + ' × ' + L.pl + ' s' },
         { i: '05', fig: 'deep', n: 'Hluboký dřep', s: 'Výdrž na konci', v: '1 × 45 s' }],
       startPlayer: () => { this.elAcc = 0; this.elSince = Date.now(); this.saved = false; this.setState({ pOn: true, pRun: true, pDone: false, pEl: 0, log: {} }); this.enterStep(0); },
-      stopPlayer: () => { if (this.justDragged) return; this.fx('tap'); this.closeSheet(0); },
-      togglePlayer: () => { if (this.justDragged) return; this.fx('tap'); this.setRun(!s.pRun); },
+      stopPlayer: () => { if (this.justDragged) return; this.closeSheet(0); },
+      togglePlayer: () => { if (this.justDragged) return; this.setRun(!s.pRun); },
       pauseLabel: s.pRun ? 'Pozastavit' : 'Pokračovat', pauseIcon: s.pRun ? 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z' : 'M8 5v14l11-7z',
       dotCol: s.pRun ? W : F, elapsed: fmt2(s.pEl),
       segs: Array.from({ length: segN }, (_, i) => ({ c: i <= cur.seg ? W : '#2E3036' })),
@@ -555,10 +557,10 @@ class App extends Component {
       pats: Object.keys(P).map((k) => ({ n: P[k].n, s: P[k].s, pressed: k === s.bPat ? 'true' : 'false', fg: k === s.bPat ? '#101114' : '#C9CBD0',
         pick: T(() => this.setState({ bPat: k, bOn: false, bScale: 0.6, bDur: 1, bLeft: 300 })) })),
       bOn: s.bOn, bPhLeft: s.bPhLeft, bScale: s.bScale, bDur: s.bDur, bPhase: s.bOn ? curPh[0] : 'Připraveno', bClock: fmt(s.bLeft), bBtn: s.bOn ? 'Zastavit' : 'Spustit',
-      toggleBreath: () => { if (s.bOn) { this.fx('tap'); this.setState({ bOn: false, bScale: 0.6, bDur: 1.5, bLeft: 300 }); } else { this.bStart = Date.now(); this.setState({ bOn: true, bLeft: 300 }); this.enterPhase(0); } },
+      toggleBreath: () => { if (s.bOn) { this.setState({ bOn: false, bScale: 0.6, bDur: 1.5, bLeft: 300 }); } else { this.bStart = Date.now(); this.setState({ bOn: true, bLeft: 300 }); this.enterPhase(0); } },
       settings: [['snd', 'Zvuky', 'Pípnutí na konci intervalu, odpočet 3–2–1, tóny dechu'], ['hap', 'Vibrace', 'Odezva tlačítek a timeru']].map(([k, n, t]) => ({ n: n, s: t,
         pressed: s[k] ? 'true' : 'false', bg: s[k] ? W : '#3A3C42', knob: s[k] ? '#101114' : '#F2F2F2', x: s[k] ? 20 : 0,
-        toggle: () => { const o = {}; o[k] = !s[k]; this.saveCfg(o); if (k === 'hap' && !s[k]) this.buzz(20, true); else this.fx('tap'); } })),
+        toggle: () => { const o = {}; o[k] = !s[k]; this.saveCfg(o); if (k === 'hap' && !s[k]) this.buzz(20, true); else if (k === 'snd' && !s[k]) { this.state.snd = true; this.fx('check'); } } })),
       exportData: T(() => this.exportData()), importData: (e) => this.importData(e),
       pickImport: T(() => { const i = document.getElementById('dp-import'); if (i) i.click(); }),
       dataInfo: (() => { let d = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('dp-done-') === 0) d++; } } catch (e) {}
