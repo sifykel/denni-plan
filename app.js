@@ -41,7 +41,8 @@ class App extends Component {
     };
     document.addEventListener('visibilitychange', this.onVis);
   }
-  componentDidUpdate() {
+  componentDidUpdate(_, previous) {
+    if (previous.tab !== this.state.tab) this.scrollContentTop();
     this.queueFrame();
     const s = this.state, want = (s.pOn && s.pRun) || s.bOn;
     if (want && !this.wl && !this.wlBusy && navigator.wakeLock) {
@@ -51,6 +52,12 @@ class App extends Component {
     const sh = s.pOn ? document.getElementById('dp-sheet') : null;
     if (sh && !this.sheetInit) { this.sheetInit = true; this.opener = document.activeElement; this.openSheet(sh); const b = sh.querySelector('button'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {} }
     if (!s.pOn && this.sheetInit) { this.sheetInit = false; this.sheetY = 0; cancelAnimationFrame(this.spRaf); this.spRaf = 0; const o = this.opener; this.opener = null; if (o && o.isConnected) try { o.focus({ preventScroll: true }); } catch (e) {} }
+  }
+  scrollContentTop(smooth = false) {
+    const content = document.getElementById('dp-content');
+    if (!content) return;
+    if (smooth && !this.reduced() && content.scrollTo) content.scrollTo({top: 0, behavior: 'smooth'});
+    else content.scrollTop = 0;
   }
   componentWillUnmount() { clearInterval(this.iv); cancelAnimationFrame(this.raf); document.removeEventListener('visibilitychange', this.onVis); }
   queueFrame() {
@@ -440,7 +447,7 @@ class App extends Component {
       const act = !isNext ? null : id === 'trenink' ? 'start' : id === 'dech1' || id === 'dech2' ? 'breath' : 'check';
       tl.push(Object.assign({}, h, { kind: isNext ? 'next' : 'row', key: id, act: act, hint: h.late && firstLate && firstLate[0] === id,
         actLabel: act === 'start' ? 'Začít trénink' : act === 'breath' ? 'Spustit dech' : 'Odškrtnout: ' + h.n,
-        doAct: act === 'start' ? () => this.startPlayerFn() : act === 'breath' ? () => { try { window.scrollTo(0, 0); } catch (x) {} const pat = id === 'dech2' ? 'calm' : 'koh'; if (pat !== s.bPat || s.bFinished) this.resetBreath(pat); this.setState({ tab: 'dech' }); } : () => { if (!this.setDone(id, true)) this.fx('check'); } }));
+        doAct: act === 'start' ? () => this.startPlayerFn() : act === 'breath' ? () => { const pat = id === 'dech2' ? 'calm' : 'koh'; if (pat !== s.bPat || s.bFinished) this.resetBreath(pat); this.setState({ tab: 'dech' }); } : () => { if (!this.setDone(id, true)) this.fx('check'); } }));
     });
     if (!nowPut) tl.push({ kind: 'now', key: 'now' });
     const bars = H.map(([id], i) => ({ c: s.done[id] ? 'd' : habits[i].late ? 'm' : '', delay: i * 45 + 'ms' }));
@@ -486,7 +493,12 @@ class App extends Component {
 
     const days = ['Neděle', 'Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota'];
     const months = ['ledna', 'února', 'března', 'dubna', 'května', 'června', 'července', 'srpna', 'září', 'října', 'listopadu', 'prosince'];
-    const go = (t) => () => { if (s.lastChk) this.setState({ lastChk: null }); if (t === s.tab) { try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (x) {} return; } try { window.scrollTo(0, 0); } catch (x) {} if (s.bOn && t !== 'dech') this.pauseBreath(); this.setState({ tab: t }); };
+    const go = (tab) => () => {
+      if (s.lastChk) this.setState({ lastChk: null });
+      if (tab === s.tab) { this.scrollContentTop(true); return; }
+      if (s.bOn && tab !== 'dech') this.pauseBreath();
+      this.setState({ tab });
+    };
     const T = (fn) => () => fn();
     const LN = { 1: 'Týden 1–2', 2: 'Týden 3–4', 3: 'Týden 5+' };
     // Postup k další úrovni: kolik čistých rán v řadě (různé dny) na aktuální úrovni už je.
@@ -560,7 +572,7 @@ class App extends Component {
       nextName: nxt ? nxt.n : 'Konec tréninku', nextSub: nxt ? (nxt.kind === 'reps' ? nxt.target + ' opakování' : nxt.d + ' s') : 'Pak 5 minut dechu',
       skipLabel: cur.kind === 'rest' ? 'Přeskočit pauzu' : 'Hotovo, další',
       nextStep: () => this.enterStep(s.pIdx + 1),
-      toBreath: T(() => { try { window.scrollTo(0, 0); } catch (x) {} if (s.bPat !== 'koh' || s.bFinished) this.resetBreath('koh'); this.closeSheet(0, { pDone: false, tab: 'dech', bPat: 'koh' }); }),
+      toBreath: T(() => { if (s.bPat !== 'koh' || s.bFinished) this.resetBreath('koh'); this.closeSheet(0, { pDone: false, tab: 'dech', bPat: 'koh' }); }),
       bTitle: P[s.bPat].t, waveY: this.waveY(P[s.bPat].ph, P[s.bPat].ph.reduce((sum,p)=>sum+p[1],0)*1.55), wavePath: this.wavePath(P[s.bPat].ph),
       waveLabels: (() => { const ph = P[s.bPat].ph, C = ph.reduce((a, p) => a + p[1], 0), uniq = [];
         ph.forEach((p) => { const t = p[0].toLowerCase() + ' ' + p[1] + ' s'; if (uniq.indexOf(t) < 0) uniq.push(t); });
@@ -587,7 +599,7 @@ class App extends Component {
 <label id="dp-hap" aria-hidden="true" style="position: fixed; left: 50%; top: 50%; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; z-index: -1"><input type="checkbox" switch="" tabindex="-1" /></label>
       ${v.showPlayer && player(v)}
       <main inert=${v.showPlayer || undefined} aria-hidden=${v.showPlayer ? 'true' : null} class=${v.showPlayer ? 'behind' : ''}>
-        ${screen(v, timeline, calendar, settings)}
+        <div id="dp-content">${screen(v, timeline, calendar, settings)}</div>
         ${tabs(v)}
       </main>
     </div>`;

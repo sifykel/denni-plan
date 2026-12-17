@@ -1,10 +1,10 @@
 // Service worker: síť první, při výpadku cache. Při každém vydání zvyš CACHE.
-const CACHE = 'denni-plan-v11';
+const CACHE = 'denni-plan-v12';
 const ASSETS = ['./', './index.html', './app.js', './views.js', './motion.js', './vendor/icons.js',
   './assets/scena.webp', './assets/poses-arms.webp', './assets/poses-hips.webp', './assets/poses-cat.webp',
   './assets/poses-squat.webp', './assets/poses-pushup.webp', './assets/poses-hold.webp',
   './assets/cviky.webp', './assets/drepy.webp', './assets/hory.webp', './pripominky.ics', './style.css', './vendor/htm-preact.js', './data.js', './manifest.webmanifest',
-  './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
+  './icons/apple-touch-icon.png?v=svitani', './icons/icon-192.png?v=svitani', './icons/icon-512.png?v=svitani', './icons/icon-maskable-512.png?v=svitani'];
 
 self.addEventListener('install', (e) => {
   // cache: 'reload' – vždy čerstvé soubory ze serveru, ne z HTTP cache prohlížeče (GitHub Pages ji drží 10 min).

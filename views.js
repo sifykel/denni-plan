@@ -12,7 +12,6 @@ export function tabs(v) {
     ['dech', 'Dech', 'wind', v.goDech], ['prehled', 'Přehled', 'chart-no-axes-column-increasing', v.goPrehled]];
   const idx = v.isPlan ? 3 : links.findIndex(x => x[0] === v.tab);
   return html`<div class="dock"><nav class="glass" aria-label="Navigace">
-    <i class="lens" style=${{transform:'translateX('+idx*100+'%)'}} aria-hidden="true"></i>
     ${links.map(([key, title, symbol, go], i) => html`<button class="tab" key=${key}
       aria-current=${idx === i ? 'page' : null} onClick=${go}>${icon(symbol, 25)}${title}</button>`)}
   </nav></div>`;
