@@ -21,7 +21,7 @@ Osobní PWA (webová aplikace na plochu iPhonu) pro Patrika: ranní trénink vla
 - Odolnost: `loadLog()` a `loadDone()` vadné záznamy přeskočí (appka nesmí spadnout kvůli poškozeným datům). Appka žádá o trvalé úložiště (`navigator.storage.persist`).
 - Přístupnost: přehrávač je `role="dialog"`, fokus jde do něj a po zavření zpět na tlačítko. `aria-live` jen na věcech, které se nemění každou sekundu (fáze dechu, ne odpočet).
 - Při opuštění aplikace se trénink i dech pozastaví; během běhu drží displej rozsvícený (Wake Lock).
-- `sw.js`: service worker, síť první; při výpadku nebo po 3 s bez odpovědi (slabý signál) vrátí uloženou verzi a novou dotáhne na pozadí. **Při každém vydání zvyš `CACHE` (denni-plan-v1 → v2 …).** Nový soubor appky přidej do `ASSETS`.
+- `sw.js`: service worker, síť první; při výpadku nebo po 3 s bez odpovědi (slabý signál) vrátí uloženou verzi a novou dotáhne na pozadí. Požadavky jdou s `cache: 'no-cache'` / `'reload'`, jinak by iPhone až 10 min dostával starou verzi z HTTP cache. **Při každém vydání zvyš `CACHE` (denni-plan-v1 → v2 …).** Nový soubor appky přidej do `ASSETS`.
 
 ## Design
 - Černá / šedá / bílá: pozadí #101114, karty #1A1B1F, zvýšené #25262B, linky #2E3036, text #F2F2F2, tlumený #9A9CA3, slabý #85878E (kontrast ≥ 4.5 : 1 i na kartě). Akcent je bílá – žádné barevné akcenty.
