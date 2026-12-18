@@ -212,7 +212,27 @@ summary .ico{transition:transform .28s var(--ease)}
 .finished .ico{color:var(--warm)}.finished .primary .ico{color:inherit}
 /* Dech */
 .breathing{display:flex;flex-direction:column;justify-content:space-between;gap:12px;min-height:calc(100svh - var(--dock));position:relative;padding-top:calc(var(--top) + 4svh);padding-bottom:20px}
-.breath-head h1{margin-bottom:20px}
+.breath-tools{display:flex;align-items:center;gap:9px;margin-bottom:20px}
+.breath-tools h1{margin-right:auto}
+.breath-tools .round{height:44px;width:44px}
+.breath-tools .sample{display:flex;align-items:center;justify-content:center;gap:4px;padding:0 12px;border-radius:22px;min-height:44px;color:#dce1ea;letter-spacing:-.02em;font-weight:550;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.breath-tools button[aria-pressed=true]{color:var(--warm)}
+.breath-tools .sample[aria-pressed=true]{background:#ffad721f;border-color:#ffc49344}
+.speaker{position:relative}
+.speaker .ico{position:absolute;transition:opacity .15s,transform .25s var(--ease)}
+.speaker[aria-pressed=true] .i-volume-x,.speaker[aria-pressed=false] .i-volume-2{opacity:0;transform:scale(.6)}
+.breath-shade,.breath-shade:active{position:fixed;inset:0;z-index:25;width:100%;height:100%;background:#000;opacity:.87;transition:opacity 2.4s ease-in-out;transform:none}
+.breath-shade:disabled{opacity:0;pointer-events:none;transition:opacity .28s}
+.breath-shade:focus-visible{outline-offset:-6px}
+.breath-stars{position:absolute;z-index:-1;inset:0;pointer-events:none;opacity:0;background:
+  radial-gradient(circle at 5% 29%,#ffeedf 0.8px,transparent 1.5px),
+  radial-gradient(circle at 20% 10%,#ffede8 0.7px,transparent 1.5px),
+  radial-gradient(circle at 84% 17%,#fff 0.6px,transparent 1.4px),
+  radial-gradient(circle at 92% 39%,#ffe4d9 0.8px,transparent 1.6px),
+  radial-gradient(circle at 96% 8%,#fff7e5 1px,transparent 2px),
+  radial-gradient(circle at 12% 48%,#ffebdc 0.6px,transparent 1.3px)}
+.evening .breath-sky{opacity:.23;transition:opacity 9s ease-in-out}
+.evening .breath-stars{opacity:.84;transition:opacity 9s ease-in-out}
 .breath-scene{text-align:center;position:relative;isolation:isolate}
 .breath-sky{top:0;bottom:-8%;background-position:center 25%;background-size:100% 155%;opacity:.48;mask-image:linear-gradient(transparent,#0003 32%,#000 73%,transparent 93%)}
 .dial{position:relative;display:grid;place-items:center;margin:0 auto;width:min(100%,calc(var(--vh) * .42),365px);aspect-ratio:1}
@@ -224,8 +244,13 @@ summary .ico{transition:transform .28s var(--ease)}
 .phase b[aria-hidden=true]{font-size:clamp(55px,9svh,78px)}
 .left{color:#d8dce4;font-size:18px}
 .rhythm{padding:0 8px;text-align:center}
-.rhythm svg{display:block;overflow:visible}
-.rhythm p{margin-top:10px;font-size:16px;color:#d0d1d9;letter-spacing:-.02em}
+.rhythm>svg{display:block;overflow:visible}
+.rhythm p{text-wrap:balance;margin-top:10px;font-size:16px;color:#d0d1d9;letter-spacing:-.02em}
+.breath-next{display:grid;grid-template-columns:1fr 22px 1fr;align-items:center;font-variant-numeric:tabular-nums;text-align:center}
+.breath-next span:first-child{color:var(--warm);font-weight:620}
+.breath-next .ico{justify-self:center;color:#aab1bf}
+.breath-next .ico,.breath-next span:last-child{transition:color .45s ease}
+.breath-next.soon .ico,.breath-next.soon span:last-child{color:#ffdcbb}
 .breath-actions{display:flex;align-items:center;gap:11px}
 .breath-actions .round{width:56px;height:56px}
 /* Přehled a nastavení */
@@ -268,14 +293,15 @@ summary .ico{transition:transform .28s var(--ease)}
   .counter b{font-size:58px}.p-info p,.player footer p{font-size:15px;margin-top:5px}
   .player footer{padding-top:9px}.p-info{margin:2px 0}
   .breathing{padding-top:calc(var(--top) + 17px);padding-bottom:4px;gap:7px}
-  .breath-head h1{margin-bottom:11px}.rhythm svg{height:40px}
+  .breath-tools{margin-bottom:11px}.rhythm>svg{height:40px}
   .rhythm p{margin-top:6px}.dial{width:min(95%,calc(var(--vh) * .39))}
 }
 @media(max-width:365px){
   .upcoming{gap:7px;grid-template-columns:28px 47px 1fr;padding-left:0}.after{padding:0}
   .counter.timing b{font-size:43px}.counter{grid-template-columns:53px 1fr 53px}
   .counter .round{width:52px;height:52px;font-size:14px}.exercise{font-size:15px;gap:8px}
-  .training .segments button,.segments button{font-size:13px}
+  .training .segments button,.segments button,.breath-tools .sample{font-size:13px}
+  .breath-tools .sample{padding-inline:9px}.breath-tools{gap:6px}.rhythm p{font-size:14px}
   .tab{font-size:11px}.progress-label{padding-bottom:14px}
   .orbit{top:54%}.salutation h1{font-size:30px}
 }

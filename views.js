@@ -125,12 +125,23 @@ function workout(v) {
 }
 function breathing(v) {
   const started = v.bOn || v.bPaused;
-  const action = v.bOn ? 'Pozastavit' : v.bPaused ? 'Pokračovat' : v.bFinished ? 'Zopakovat' : 'Spustit';
-  const rhythm = {koh:'5 s nádech  ·  5 s výdech',calm:'4 s nádech  ·  6 s výdech',box:'4 s nádech  ·  4 s zadrž  ·  4 s výdech  ·  4 s zadrž'};
-  return html`<section class="breathing page fade" key="breathing">
-    <div class="breath-head"><h1>Dech</h1>${segments(v.pats,'Rytmus dechu')}</div>
+  const action = v.bOn ? 'Pozastavit' : v.bPaused ? 'Pokračovat' : v.bFinished ? 'Zopakovat' : v.bPreview ? 'Přehrát ukázku' : 'Spustit';
+  const rhythm = {koh:'5 s nádech  ·  5 s výdech', calm:'4 s nádech  ·  6 s výdech', box:'4 s nádech · 4 s zadrž · 4 s výdech · 4 s zadrž'};
+  return html`<section class=${'breathing page fade' + (v.bPat === 'calm' && started ? ' evening' : '')} key="breathing">
+    <div class="breath-head">
+      <div class="breath-tools">
+        <h1>Dech</h1>
+        ${!started && html`<button class="sample glass" aria-pressed=${String(v.bPreview)}
+          aria-label=${'Krátká ukázka, ' + v.bSampleTime + ' sekund'} onClick=${v.bTogglePreview}>
+          ${v.bPreview && icon('check',15)}Ukázka · ${v.bSampleTime} s</button>`}
+        ${v.bOn && html`<button class="round glass" aria-label="Ztlumit obrazovku" onClick=${v.bToggleDim}>${icon('moon',20)}</button>`}
+        <button class="round glass speaker" aria-label="Zvuk dechu" aria-pressed=${String(v.bSound)}
+          onClick=${v.bToggleSound}>${icon('volume-2',21)}${icon('volume-x',21)}</button>
+      </div>
+      ${segments(v.pats,'Rytmus dechu')}
+    </div>
     <div class="breath-scene">
-      <div class="breath-sky"></div>
+      <div class="breath-sky"></div><div class="breath-stars" aria-hidden="true"></div>
       <div class="dial">
         <div class="halo" id="dp-bc" key=${started ? 'active' : 'idle'} aria-hidden="true">
           <svg viewBox="0 0 270 270">
@@ -148,7 +159,8 @@ function breathing(v) {
         <div class="phase" aria-live="polite">${v.bFinished ? 'Hotovo' : v.bPaused ? 'Pauza' : started ? v.bPhase : v.bTitle}
           <b aria-hidden=${started ? 'true' : null}>${v.bFinished ? icon('check',62) : started ? v.bPhLeft : v.bClock}</b></div>
       </div>
-      <p class="left">${v.bFinished ? 'Cvičení dokončeno' : started ? 'Zbývá '+v.bClock : v.waveLabels[1]}</p>
+      <p class="left">${v.bFinished ? (v.bPreview ? 'Ukázka dokončena' : 'Cvičení dokončeno') :
+        started ? 'Zbývá '+v.bClock : v.bPreview ? (v.bPat === 'box' ? '4 × 4 s' : rhythm[v.bPat]) : v.bRate}</p>
     </div>
     <div class="rhythm" key=${v.bPat+started}>
       <svg viewBox="0 0 300 52" width="100%" height="52" preserveAspectRatio="none" aria-hidden="true">
@@ -157,7 +169,8 @@ function breathing(v) {
         <path d=${v.wavePath} fill="none" stroke="#ffb776" stroke-width="2.6" stroke-linecap="round" clip-path="url(#dp-wclip)" vector-effect="non-scaling-stroke"/>
         <circle id="dp-wd" cx=${started ? 0 : 155} cy=${started ? 44 : v.waveY} r="3.9" fill="#ffddab"/>
       </svg>
-      <p>${rhythm[v.bPat]}</p>
+      ${started ? html`<p class=${'breath-next' + (v.bOn && v.bPhLeft === 1 ? ' soon' : '')}><span>${v.bCurrent}</span>${icon('arrow-right',18)}
+        <span>${v.bNext}</span></p>` : html`<p>${v.bPreview && v.bSound ? v.bTip : rhythm[v.bPat]}</p>`}
     </div>
     <div class="breath-actions">
       <button class=${started ? 'secondary glass' : 'primary'} onClick=${v.toggleBreath}>${icon(v.bOn ? 'pause' : 'play')}${action}</button>
