@@ -1,6 +1,6 @@
 // Spusť z kořene projektu pomocí node scripts/test-breath.mjs (Node 22+).
 import assert from 'node:assert/strict';
-import { BreathGuide, phaseAt, rhythms, suggestedPattern, PREP } from '../breath.js';
+import { BreathGuide, readMix, defaultMix, phaseAt, rhythms, suggestedPattern, PREP } from '../breath.js';
 
 for (const [hour, expected] of [[4, 'calm'], [5, 'koh'], [10, 'koh'], [11, 'box'], [17, 'box'], [18, 'calm']])
   assert.equal(suggestedPattern(60 * hour), expected);
@@ -62,7 +62,7 @@ const noop = () => {};
 const ac = Object.assign(new EventTarget(), {
   state: 'running', currentTime: 10,
   createGain: () => ({ connect: noop, disconnect: noop, gain: {
-    setValueAtTime: noop, linearRampToValueAtTime: noop, exponentialRampToValueAtTime: noop
+    setTargetAtTime(v) { this.value = v; }, setValueAtTime: noop, linearRampToValueAtTime: noop, exponentialRampToValueAtTime: noop
   }}),
   createOscillator: () => ({ connect: noop, start: noop, stop: noop, frequency: {} }),
   createBuffer: (_, n, rate) => ({ duration: n/rate, copyToChannel: noop }),
@@ -101,3 +101,71 @@ guide.play('box',304,0,ac,noop);
 guide.stop(); pending.at(-1).finish();
 assert.equal(guide.session, null);
 console.log('Časování, pauza, pozdní start, přerušení a změna vzoru v pořádku');
+
+// Mix nesmí při posouvání znovu spustit cvičení ani po pauze dohrát pozdní načtení.
+let pref = '{"forest":0,"birds":230,"rain":"n/a","guide":-1}';
+globalThis.window = { localStorage: {
+  getItem: () => pref,
+  setItem: (key, value) => { assert.equal(key, 'dp-breath-mix'); pref = value; }
+} };
+assert.deepEqual(readMix(), { forest: 0, birds: 100, rain: 36, guide: 0 });
+pref = 'neplatné';
+assert.deepEqual(readMix(), defaultMix);
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const files = [];
+const fetchSound = async url => {
+  files.push(url.pathname.split('/').pop());
+  return {ok: true, arrayBuffer: async () => new ArrayBuffer(16)};
+};
+globalThis.fetch = fetchSound;
+ac.decodeAudioData = async () => {
+  const pcm = Float32Array.from({length: 12000}, (_, j) => Math.sin(j * .17));
+  return { sampleRate: 1000, numberOfChannels: 1, length: pcm.length, getChannelData: () => pcm };
+};
+guide.play('koh', 300, -PREP, ac, noop);
+await flush();
+assert.deepEqual(files, ['les.mp3', 'ptaci.mp3']);
+const s = guide.session;
+assert.equal(s.ambient.length, 2);
+assert.equal(s.ambient[0].loopStart, 2.2);
+assert.equal(s.ambient[0].loopEnd, 11.8);
+const audio = s.ambient[0].buffer.getChannelData(0);
+assert.ok(Math.abs(audio[11799] - audio[2199]) < .00001);
+const wind = s.levels.forest.gain.value;
+guide.setVolume('birds', 0);
+guide.setVolume('guide', 85);
+assert.equal(s.levels.guide.gain.value, .85 ** 1.5);
+assert.equal(s.levels.birds.gain.value, 0);
+assert.equal(s.levels.forest.gain.value, wind);
+assert.equal(s.ambient.length, 2);
+assert.equal(readMix().birds, 0);
+ac.currentTime += 33.25;
+const t = guide.elapsed();
+guide.stop();
+assert.ok(s.ambient.every(x => x.end <= ac.currentTime + .06));
+guide.play('koh', 300, t, ac, noop);
+await flush();
+assert.equal(guide.session.ambient.length, 1);
+guide.setVolume('birds', 80);
+await flush();
+assert.equal(guide.session.ambient.length, 2);
+assert.equal(files.length, 2);
+assert.equal(guide.elapsed(), t);
+guide.stop();
+guide.play('calm', 300, 0, ac, noop);
+await flush();
+assert.equal(files.at(-1), 'dest.mp3');
+assert.deepEqual(Object.keys(guide.session.levels), ['guide','rain']);
+guide.stop(); guide.discard();
+guide.play('koh', 300, 0, ac, noop);
+const old = guide.session;
+guide.stop();
+await flush();
+assert.equal(old.ambient.length, 0);
+globalThis.fetch = async () => { throw new Error('offline'); };
+guide.play('calm', 300, 0, ac, noop);
+await flush();
+assert.deepEqual(Object.keys(guide.session.levels), ['guide']);
+assert.equal(guide.tracks.size, 0);
+guide.stop(); guide.discard();
+console.log('Samostatná hlasitost, uložení nuly, prolínání, pauza a výpadek nahrávky v pořádku');

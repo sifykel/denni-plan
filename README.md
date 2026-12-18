@@ -11,3 +11,7 @@ Osobní webová aplikace na plochu iPhonu: ranní trénink vlastní vahou s anim
 - Spuštění: `python3 -m http.server 8000` a otevřít http://localhost:8000
 - Bez build kroku, Preact + htm v `vendor/`.
 - Podrobnosti pro Claude Code: `CLAUDE.md`.
+
+## Zvukové podklady
+
+[Původ nahrávek a licence](ZVUKY.md)

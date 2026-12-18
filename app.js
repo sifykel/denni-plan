@@ -3,7 +3,7 @@ import { html, render, Component } from './vendor/htm-preact.js';
 import { habitsFor, modeFor, toMin, TIMELINE, FOOD } from './data.js';
 import { screen, player, tabs } from './views.js';
 import { drawAthlete } from './motion.js';
-import { BreathGuide, PREP, rhythms, phaseAt, suggestedPattern } from './breath.js';
+import { BreathGuide, readMix, PREP, rhythms, phaseAt, suggestedPattern } from './breath.js';
 const GOAL = 0.75; // den se počítá do série od 3/4 splněných návyků
 class App extends Component {
   constructor(props) {
@@ -14,7 +14,7 @@ class App extends Component {
     this.state = { tab: 'dnes', day: day, name: typeof cfg.name === 'string' ? cfg.name.slice(0,18) : '', done: this.loadDone(day), level: [1, 2, 3].indexOf(cfg.level) >= 0 ? cfg.level : 1, snd: cfg.snd, hap: cfg.hap, closing: false,
       pOn: false, pIdx: 0, pLeft: 0, pDur: 1, pRun: false, pDone: false, pEl: 0, reps: 0, log: {},
       bPat: 'koh', bOn: false, bLeft: 300, bPh: 0, bPhLeft: 0, dataMsg: '',
-      bSound: !!cfg.snd, bPreview: false, bDim: false,
+      bSound: !!cfg.snd, bPreview: false, bDim: false, bListen: false,
       min: this.nowMin(), bPaused: false, bFinished: false, cele: false, showPast: false, monthOff: 0, selDay: null, selBar: null, planMode: modeFor(new Date()), snooze: cfg.snooze || 0 };
     this.logVer = 0;
     // Časovače běží podle skutečného času (Date.now), ne podle počtu tiků.
@@ -39,9 +39,10 @@ class App extends Component {
       if (document.hidden) {
         if (this.state.pOn && this.state.pRun) this.setRun(false);
         if (this.state.bOn) this.pauseBreath();
+        this.stopMixPreview();
       } else this.syncDay();
     };
-    this.onHide = () => { if (this.state.bOn) this.pauseBreath(); };
+    this.onHide = () => { if (this.state.bOn) this.pauseBreath(); this.stopMixPreview(); };
     window.addEventListener('pagehide', this.onHide);
     document.addEventListener('visibilitychange', this.onVis);
   }
@@ -78,6 +79,7 @@ class App extends Component {
   componentWillUnmount() {
     clearInterval(this.iv); cancelAnimationFrame(this.raf);
     document.removeEventListener('visibilitychange', this.onVis); window.removeEventListener('pagehide', this.onHide);
+    clearTimeout(this.previewTimer);
     this.guide.stop(); this.guide.discard(); this.wl?.release();
   }
   queueFrame() {
@@ -288,6 +290,7 @@ class App extends Component {
       const k = this.key(new Date());
       this.setState({ day: k, done: this.loadDone(k), level: [1, 2, 3].indexOf(cfg.level) >= 0 ? cfg.level : this.state.level,
         name: typeof cfg.name === 'string' ? cfg.name.slice(0,18) : '', snd: cfg.snd != null ? !!cfg.snd : this.state.snd, bSound: cfg.snd != null ? !!cfg.snd : this.state.snd, hap: cfg.hap != null ? !!cfg.hap : this.state.hap });
+      this.guide.mix = readMix();
       this.logVer++; this.fx('check'); this.flash('Záloha obnovena');
     };
     r.readAsText(file);
@@ -362,6 +365,27 @@ class App extends Component {
     this.setState({ bOn: true, bPaused: false, bFinished: false, bDim: false,
       bPh: phase.index, bPhLeft: phase.left, bLeft: this.breathDuration() - Math.floor(Math.max(from, 0)) });
   }
+  openMixer() {
+    // Aktivní úprava mixu nemá spustit večerní ztmavení.
+    this.autoDim = false;
+    document.getElementById('dp-mixer').showModal();
+  }
+  stopMixPreview() {
+    if (!this.previewTimer) return;
+    clearTimeout(this.previewTimer); this.previewTimer = null;
+    this.guide.stop();
+    this.setState({ bListen: false });
+  }
+  listenMix() {
+    const s = this.state;
+    if (this.previewTimer) return this.stopMixPreview();
+    if (s.bOn || !s.bSound) return this.toggleBreathSound();
+    // Poslech v panelu nikdy nemění čas pozastaveného dechu ani stav návyků.
+    const duration = rhythms[s.bPat].preview;
+    this.guide.play(s.bPat, duration, 0, this.audio(), () => this.stopMixPreview());
+    this.previewTimer = setTimeout(() => this.stopMixPreview(), duration * 1000);
+    this.setState({ bListen: true });
+  }
   toggleBreathSound() {
     const s = this.state;
     // Dočasná změna jen pro dech. Zvuky návyků a tréninku zůstanou beze změny.
@@ -385,7 +409,7 @@ class App extends Component {
       this.guide.cue(p.kind);
       this.buzz(p.kind === 'hold' ? [8, 70, 8] : 10);
     }
-    if (this.autoDim && t >= rhythms[s.bPat].preview && this.guide.session?.clock && s.bSound) {
+    if (this.autoDim && t >= rhythms[s.bPat].preview && this.guide.session?.clock && s.bSound && this.guide.mix.guide > 0) {
       this.autoDim = false;
       this.setState({ bDim: true });
     }
@@ -620,6 +644,9 @@ class App extends Component {
       bCurrent: curPh[0] + (curPh[1] ? ' ' + curPh[1] + ' s' : ''),
       bNext: lastPhase ? 'Hotovo' : nextPh[0] + ' ' + nextPh[1] + ' s',
       bTip: s.bPat === 'box' ? 'Dvě klepnutí značí zadržení' : 'Tóny stoupají při nádechu a klesají při výdechu',
+      mix: this.guide.mix, setLevel: (key, value) => this.guide.setVolume(key, value),
+      openMix: () => this.openMixer(), closeMix: () => this.stopMixPreview(),
+      bListen: s.bListen, listenMix: () => this.listenMix(),
       bSound: s.bSound, bToggleSound: () => this.toggleBreathSound(),
       bPreview: s.bPreview, bSampleTime: pattern.preview, bTogglePreview: () => this.resetBreath(s.bPat, !s.bPreview),
       bDim: s.bDim, bToggleDim: () => { this.autoDim = false; this.setState({ bDim: !s.bDim }); },

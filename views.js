@@ -1,5 +1,6 @@
 // Svítání — údaje a ovládací prvky z App.renderVals().
-import { html } from './vendor/htm-preact.js';
+import { html, Component } from './vendor/htm-preact.js';
+import { defaultMix, layers, rhythms } from './breath.js';
 import { icons } from './vendor/icons.js';
 // Pouze statická knihovna ikon, nikdy obsah z dat uživatele.
 const icon = (id, size = 22) => html`<span class=${'ico i-' + id} aria-hidden="true"
@@ -123,6 +124,46 @@ function workout(v) {
     <p class="footnote">Každou sérii konči dvě opakování před selháním. Při bolesti kloubů skonči.</p>
   </section>`;
 }
+const parts = {
+  guide: ['audio-lines', 'Tóny dechu'], forest: ['trees', 'Šumění lesa'],
+  birds: ['bird', 'Zpěv ptáků'], rain: ['cloud-rain', 'Jemný déšť']
+};
+// Posuvník překresluje pouze panel. Na časovač, vlnu ani kruh nesahá.
+class SoundMixer extends Component {
+  render({v}) {
+    const keys = ['guide', ...layers[v.bPat]];
+    const muted = !v.bSound, playing = v.bListen || (v.bOn && !muted);
+    const action = muted ? 'Zapnout zvuk' : v.bListen ? 'Zastavit ukázku' : v.bOn ? 'Ztlumit vše' : 'Přehrát ukázku';
+    const closing = e => { if (e.target === e.currentTarget) e.target.close(); };
+    const reset = () => { for (const k of keys) v.setLevel(k, defaultMix[k]); this.setState({}); };
+    return html`<dialog class="mixer" id="dp-mixer" aria-labelledby="mix-title"
+      onClick=${closing} onClose=${v.closeMix}>
+      <div class="mix-body">
+        <header><h2 id="mix-title">Zvuk <span>· ${rhythms[v.bPat].n}</span></h2>
+          <button class="mix-done" onClick=${e => e.currentTarget.closest('dialog').close()}>Hotovo</button>
+        </header>
+        <div class="mix-rows">
+          ${keys.map(key => {
+            const [symbol, title] = parts[key], value = v.mix[key];
+            return html`<label class="mix-row" key=${key}>
+              <span class="mix-title">${icon(symbol,20)}${title}<span aria-hidden="true">${value} %</span></span>
+              <input type="range" min="0" max="100" step="1" value=${value} aria-label=${title}
+                aria-valuetext=${value ? value+' %' : 'Vypnuto'} style=${'--fill:'+value+'%'}
+                onInput=${e => { v.setLevel(key, Number(e.currentTarget.value)); this.setState({}); }} />
+            </label>`;
+          })}
+        </div>
+        <div class="mix-actions">
+          <button class="round glass" aria-label="Obnovit výchozí hlasitost" onClick=${reset}>${icon('rotate-ccw',20)}</button>
+          <button class=${playing ? 'secondary glass' : 'primary'} onClick=${v.listenMix}>
+            ${icon(muted ? 'volume-2' : v.bListen ? 'pause' : v.bOn ? 'volume-x' : 'play',20)}${action}
+          </button>
+        </div>
+      </div>
+    </dialog>`;
+  }
+}
+
 function breathing(v) {
   const started = v.bOn || v.bPaused;
   const action = v.bOn ? 'Pozastavit' : v.bPaused ? 'Pokračovat' : v.bFinished ? 'Zopakovat' : v.bPreview ? 'Přehrát ukázku' : 'Spustit';
@@ -135,9 +176,12 @@ function breathing(v) {
           aria-label=${'Krátká ukázka, ' + v.bSampleTime + ' sekund'} onClick=${v.bTogglePreview}>
           ${v.bPreview && icon('check',15)}Ukázka · ${v.bSampleTime} s</button>`}
         ${v.bOn && html`<button class="round glass" aria-label="Ztlumit obrazovku" onClick=${v.bToggleDim}>${icon('moon',20)}</button>`}
+        <button class="round glass mixer-open" aria-label="Hlasitost zvuků" aria-haspopup="dialog"
+          aria-controls="dp-mixer" onClick=${v.openMix}>${icon('sliders-horizontal',20)}</button>
         <button class="round glass speaker" aria-label="Zvuk dechu" aria-pressed=${String(v.bSound)}
           onClick=${v.bToggleSound}>${icon('volume-2',21)}${icon('volume-x',21)}</button>
       </div>
+      <${SoundMixer} v=${v} />
       ${segments(v.pats,'Rytmus dechu')}
     </div>
     <div class="breath-scene">

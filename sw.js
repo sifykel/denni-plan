@@ -1,6 +1,7 @@
 // Service worker: síť první, při výpadku cache. Při každém vydání zvyš CACHE.
-const CACHE = 'denni-plan-v14';
+const CACHE = 'denni-plan-v15';
 const ASSETS = ['./', './index.html', './app.js', './views.js', './breath.js', './breath-score.js', './motion.js', './vendor/icons.js',
+  './assets/les.mp3', './assets/ptaci.mp3', './assets/dest.mp3',
   './assets/scena.webp', './assets/poses-arms.webp', './assets/poses-hips.webp', './assets/poses-cat.webp',
   './assets/poses-squat.webp', './assets/poses-pushup.webp', './assets/poses-hold.webp',
   './assets/cviky.webp', './assets/drepy.webp', './assets/hory.webp', './pripominky.ics', './style.css', './vendor/htm-preact.js', './data.js', './manifest.webmanifest',
@@ -19,7 +20,7 @@ self.addEventListener('fetch', (e) => {
   if (!req.url.startsWith(self.registration.scope) || req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   // Při instalaci se všechny ukázky uloží do nové verze cache.
   // Při změně cviku je ukaž hned i na slabém připojení.
-  if (req.url.startsWith(self.registration.scope + 'assets/') && req.url.endsWith('.webp')) {
+  if (req.url.startsWith(self.registration.scope + 'assets/') && /\.(webp|mp3)$/.test(req.url) && !req.headers?.has('range')) {
     e.respondWith(caches.match(req, { cacheName: CACHE }).then((hit) => hit || fetch(req)));
     return;
   }
