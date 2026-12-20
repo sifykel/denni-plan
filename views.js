@@ -2,8 +2,9 @@
 import { html, Component } from './vendor/htm-preact.js';
 import { defaultMix, layers, rhythms } from './breath.js?v=29';
 import { drawAthlete } from './motion.js';
-import { Speech } from './speech.js?v=30';
-import { icon, morningCard, morningEnd, drink, guideHeader, guideNext } from './morning-ui.js';
+import { WorkoutPlan, workoutEnd, review } from './workout-ui.js';
+import { Speech } from './speech.js?v=31';
+import { icon, morningCard, morningEnd, drink, guideHeader, guideNext } from './morning-ui.js?v=31';
 const habitIcons = { voda:'glass-water', trenink:'dumbbell', dech1:'wind', napoj:'coffee',
   klid:'smartphone', snidane:'utensils', mag2:'pill', chuze:'footprints', zinek:'utensils', mg:'pill', dech2:'moon' };
 
@@ -72,8 +73,8 @@ function horizon(v){
 function focus(v) {
  const h=v.next;
  if(!h)return html`<button class="focus glass" onClick=${v.goPrehled}><span class="focus-copy"><small class="when">${icon('check',16)} Hotovo</small><strong>Všechny návyky</strong><span class="detail">Zobrazit přehled</span></span><i class="play">${icon('arrow-right',24)}</i></button>`;
- const tr=h.act==='start',br=h.act==='breath',action=tr?'Začít trénink':br?'Otevřít dech':'Označit jako splněné';
- const desc=tr?v.wMin+' min  ·  '+v.roundsN+' kola  ·  Vlastní váha':br?'5 min  ·  '+(h.key==='dech2'?'Zklidnění  ·  4–6':'Koherence  ·  5–5'):'Klepnutím potvrdíš splnění';
+ const tr=h.act==='start',br=h.act==='breath',action=tr?h.actLabel:br?'Otevřít dech':'Označit jako splněné';
+ const desc=tr&&v.coach.resume?'Pokračovat · '+v.coach.resume.n:tr?v.wMin+' min  ·  '+v.roundsN+' kola  ·  Vlastní váha':br?'5 min  ·  '+(h.key==='dech2'?'Zklidnění  ·  4–6':'Koherence  ·  5–5'):'Klepnutím potvrdíš splnění';
  return html`<button class="focus glass" aria-label=${action+', '+actName(h)+', '+h.t} onClick=${h.doAct}>
    <span class="focus-copy" aria-live="polite" key=${h.key}><small class="when"><i></i>${v.when}  ·  ${h.t}</small>
    <strong class=${actName(h).length>17?'long':''}>${actName(h)}</strong>
@@ -87,7 +88,7 @@ function revealTimeline(e) {
     behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
 }
 function today(v,timeline) {
- if(v.am.recap)return morningEnd(v,habitIcons);
+ if(v.am.recap)return morningEnd(v,habitIcons,review(v.coach.report));
  if(v.am.show)return html`<section class="today page fade am-today" key="guidedHome">
    ${horizon(v)}${morningCard(v)}
  </section>`;
@@ -133,20 +134,16 @@ function workout(v) {
   <div class="spec">${icon('clock-3',16)} ${v.wMin} min <i></i> ${v.roundsN} kola</div>
   <${Speech} mode="full" training icon=${icon} start=${v.startPlayer} />
 </header>
-    ${segments(v.levels, 'Úroveň')}
-    ${v.lvlReady ? html`<div class="upgrade glass"><h2>Čas na další úroveň</h2>
-      <p>Dvě čistá rána za sebou. Přejít na ${v.nextLvl}?</p>
-      <div><button class="secondary" onClick=${v.lvlLater}>Později</button>
-      <button class="primary" onClick=${v.lvlUp}>Přejít výš</button></div></div>` : null}
-    <button class="primary" onClick=${v.startPlayer}>${icon('play')}Začít trénink</button>
-    <h2>Rozcvička</h2>${exercise('arms','Kroužení a lehké dřepy','Paže, boky, záda a nohy','4 × 30 s')}
-    <h2>Hlavní část <small>${v.roundsN} kola</small></h2>${v.perRound.map(x => exercise(...x))}
-    ${exercise('rest','Odpočinek','Mezi koly',v.restClock)}
-    <h2>Závěr</h2>${exercise('deep','Hluboký dřep','Paty dole, lokty tlačí kolena ven','45 s')}
-    <p class="last-run">${icon("clock-3",14)}${v.lastTxt}</p>
-    ${!v.lvlReady && html`<div class="level-note">
-      <strong>${v.isMax ? 'Nejvyšší úroveň' : 'Čistá rána · '+v.cleanN+' ze 2'}</strong>
-      <p>${v.lvlInfo} Čisté ráno znamená splnit cíl každé série dřepů a kliků.</p></div>`}
+    <${WorkoutPlan} v=${v} segments=${segments}/>
+    <details class="wt-more">
+      <summary>Rozcvička 2 min · Závěr 45 s ${icon('chevron-down',16)}</summary>
+      ${exercise('arms','Kroužení a lehké dřepy','Paže, boky, záda a nohy','4 × 30 s')}
+      ${exercise('rest','Odpočinek','Mezi koly',v.restClock)}
+      ${exercise('deep','Hluboký dřep','Paty dole, lokty tlačí kolena ven','45 s')}
+    </details>
+    <button class="primary am-gold" onClick=${v.startPlayer}>${icon('play')}${v.coach.resume?'Pokračovat':'Začít trénink'}</button>
+    ${v.coach.resume && html`<button class="am-link subtle" onClick=${v.coach.discard}>Zahodit rozpracovaný trénink</button>`}
+    ${v.coach.report?review(v.coach.report):html`<p class="last-run">${icon("clock-3",14)}${v.lastTxt}</p>`}
     <p class="footnote">Každou sérii konči dvě opakování před selháním. Při bolesti kloubů skonči.</p>
   </section>`;
 }
@@ -416,20 +413,15 @@ export function player(v) {
     : Array.from({length:v.roundsAll}, (_,i)=>i < v.roundNow);
   return html`<div id="dp-sheet" role="dialog" aria-modal="true" aria-label="Trénink" class="sheet"
     onKeyDown=${e => { if (e.key === 'Escape') v.stopPlayer(); }}>
-    <div class="player">
+    ${v.pDone ? workoutEnd(v) : html`<div class="player">
       <header onPointerDown=${v.dragDown} onPointerMove=${v.dragMove} onPointerUp=${v.dragUp} onPointerCancel=${v.dragUp}>
         <div class="controls">
-          <button class="round glass" onClick=${v.stopPlayer} aria-label="Zavřít trénink">${icon('chevron-down',26)}</button>
+          <button class="round glass" onClick=${v.stopPlayer} aria-label="Uložit a pokračovat později">${icon('chevron-down',26)}</button>
           <div><b>${v.elapsed}</b><span>${!v.running && !v.pDone ? 'Pozastaveno' : label}${guided?' · 3/5':''}</span></div>
           ${!v.pDone && html`<button class="round glass" onClick=${v.togglePlayer} aria-label=${v.pauseLabel}>${icon(v.running ? 'pause':'play')}</button>`}
         </div>
         <div class="steps" aria-hidden="true">${steps.map(active => html`<i class=${active ? 'lit' : ''}></i>`)}</div>
       </header>
-      ${v.pDone ? html`<div class="finished fade">
-        ${icon('circle-check',64)}<h1>Trénink splněn</h1><p>Čas ${v.elapsed}  ·  ${v.roundsAll} kola</p>
-        <button class="primary" onClick=${v.toBreath}>${icon('wind')}Přejít na dech</button>
-        <button class="secondary glass" onClick=${v.stopPlayer}>Zavřít</button>
-      </div>` : html`
         ${v.isRest ? html`<div class="rest-dial">
           <svg viewBox="0 0 270 270" aria-hidden="true">
             <circle cx="135" cy="135" r="122" fill="none" stroke="#464441" stroke-width="7"/>
@@ -439,23 +431,27 @@ export function player(v) {
             <path d=${v.tickLong} fill="none" stroke="var(--shine)" stroke-width="2"/>
           </svg><b>${v.pClock}</b>${pauseTarget(v)}</div>` : exercisePreview(v)}
         <section class="p-info" aria-live="polite"><h1>${v.pName}</h1><p>${v.pCue}</p></section>
-        ${v.isReps ? html`<section class="counter">
+        ${v.isReps ? html`<div class="wt-sets">${v.setRows.map(r=>html`<span class=${r.n===v.roundNow?'now':''}>
+          ${r.n<v.roundNow&&r.v>0&&icon('check',15)}${r.v}</span>`)}</div>
+        <section class="counter">
           <button class="round glass" onClick=${v.repMinus} aria-label="Ubrat opakování">${icon('minus',26)}</button>
           <b aria-live="polite">${v.reps}</b>
           <button class="round glass" onClick=${v.repPlus} aria-label="Přidat opakování">${icon('plus',26)}</button>
         </section>
-        <div class="sets"><span>Cíl ${v.target}</span>${v.setRows.map(r => html`<span class=${r.n === v.roundNow ? 'now' : ''}>${r.v}</span>`)}</div>`
+        <div class="sets wt-target">Cíl ${v.target}${v.coach.previous!=null?' · minule '+v.coach.previous:''}</div>`
         : html`<div class=${v.isRest ? 'counter timing rest' : 'counter timing'}>
           <button class="round glass" onClick=${v.minus15} aria-label="Ubrat 15 sekund">−15 s</button>
           ${v.isRest ? html`<span>z ${v.pDurClock}</span>` : html`<b>${v.pClock}</b>`}
           <button class="round glass" onClick=${v.plus15} aria-label="Přidat 15 sekund">+15 s</button>
         </div>
+        ${v.pFig==='plank'&&html`<div class="wt-target">Cíl ${v.coach.p.targets[2][v.roundNow-1]} s${v.coach.previous!=null?' · minule '+v.coach.previous+' s':''}</div>`}
         ${v.isHold && html`<div class="timebar"><i key=${v.pName} style=${{width:v.holdPct+'%'}}></i></div>`}`}
-        <footer><button class="primary" onClick=${v.isReps ? v.logSet : v.nextStep}>${v.isReps ? 'Zapsat sérii' : v.skipLabel}</button>
+        <footer><button class="primary am-gold" onClick=${v.isReps ? v.logSet : v.nextStep}>${v.isReps ? 'Zapsat sérii' : v.skipLabel}</button>
           <p>Další <strong>${v.nextName}</strong> · ${v.nextSub}</p>
           ${guided && html`<button class="am-link am-skip" onClick=${()=>{
             if(window.confirm('Přeskočit celý trénink bez splnění?'))v.am.skip();
-          }}>Přeskočit trénink</button>`}</footer>`}
-    </div>
+          }}>Přeskočit trénink</button>`}
+          ${!v.running && html`<button class="am-link wt-save" onClick=${v.stopPlayer}>Pokračovat později</button>`}</footer>
+    </div>`}
   </div>`;
 }

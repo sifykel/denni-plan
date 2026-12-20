@@ -1,4 +1,4 @@
-import { steps, adjusted, todayFlow, pending, workoutResume, morningPlan } from './morning.js';
+import { steps, adjusted, todayFlow, pending, morningPlan } from './morning.js';
 
 // Stav postupu patří k místnímu šifrovanému profilu. Po novém odemčení nic
 // samo nehraje. Pokračování vyžaduje klepnutí, stejně jako první start.
@@ -69,10 +69,7 @@ export class GuidedMorning {
     const id=steps[i].id;
     a.setState({guiding:true,recap:false,tab:id==='dech1'?'dech':'dnes',
       pOn:false,pRun:false,closing:false,pDone:false});
-    if (id==='trenink') {
-      const prior=workoutResume(this.flow.workout,s.level,a.plan(s.level));
-      a.startPlayerFn(prior);
-    }
+    if (id==='trenink') a.startPlayerFn();
     if (id==='dech1') {
       this.previousBreath=s.bPaused ? {bPat:s.bPat,bPreview:s.bPreview,bPh:s.bPh,
         bPhLeft:s.bPhLeft,bLeft:s.bLeft,elapsed:a.bElapsed} : null;
@@ -100,14 +97,8 @@ export class GuidedMorning {
       this.save({speech:Math.floor(t)});
   }
   checkpoint(force=false) {
-    const a=this.app,s=a.state;
-    if (this.id==='trenink' && s.pOn && !s.pDone) {
-      const i=s.pIdx, prev=this.flow.workout;
-      const ms=a.pElapsed();
-      if (!force && prev?.i===i && prev.reps===s.reps && Math.abs(ms-prev.ms)<5000) return;
-      const left=a.pEnd==null ? a.pRem||0 : Math.max(0,a.pEnd-Date.now());
-      this.save({workout:{i,ms,left,reps:s.reps,level:s.level,log:s.log}});
-    }
+    const a=this.app;
+    a.work?.checkpoint(force);
     if (this.id==='dech1') {
       const t=a.guide.session ? a.guide.elapsed() : a.bElapsed;
       if (t>0 && t<300 && (force || Math.abs(t-(this.flow.breath||0))>=5)) this.save({breath:t});
@@ -118,7 +109,7 @@ export class GuidedMorning {
     if (!this.active) return;
     this.checkpoint(true);
     if (this.id==='dech1') this.stopBreath();
-    if (this.id==='trenink') { a.pEnd=a.pRem=a.elSince=null; }
+    if (this.id==='trenink') { a.work.leave(); a.pEnd=a.pRem=a.elSince=null; }
     a.setState({guiding:false,tab:'dnes',classic:false,pOn:false,pRun:false,closing:false});
   }
   advance(i,complete) {
@@ -128,7 +119,7 @@ export class GuidedMorning {
     const id=this.id;
     if (id==='dech1') this.stopBreath();
     if (id==='trenink') {
-      if (!complete) a.saveSession(false);
+      if (!complete) a.work.discard();
       a.pEnd=a.pRem=a.elSince=null;
     }
     if (complete && (id==='voda'||id==='napoj') && !a.setDone(id,true)) a.fx('check');

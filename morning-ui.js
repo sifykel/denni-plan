@@ -129,7 +129,7 @@ export function drink(am) {
     ${water ? guideNext(am) : html`<button class="am-link" onClick=${am.leave}>Dokončit později</button>`}
   </section>`;
 }
-export function morningEnd(v,habitIcons) {
+export function morningEnd(v,habitIcons,workoutReview) {
   const {am}=v, {count,rows}=am.plan, all=count===steps.length;
   const fixed=v.habits.filter(h=>!h.on&&toMin(h.t)>=am.now&&!steps.some(r=>r.id===h.id)).slice(0,2);
   return html`<section class="page am-end" key="recap">
@@ -144,6 +144,7 @@ export function morningEnd(v,habitIcons) {
     </header>
     <div class="am-marks">${rows.map((r,j)=>html`<span class=${r.done?'lit':''} style=${{animationDelay:j*90+'ms'}} role="img"
       aria-label=${r.title+(r.done?', splněno':', přeskočeno')}>${icon(r.icon)}</span>`)}</div>
+    ${workoutReview}
     ${!all && html`<button class="am-link" onClick=${am.retry}>Doplnit vynechané kroky</button>`}
     <div class="am-upcoming">
       ${fixed.length>0&&html`<h2>Dál podle plánu</h2>`}

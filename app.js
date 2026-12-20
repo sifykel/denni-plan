@@ -1,8 +1,10 @@
 // OLYL – PWA. Preact + htm, bez build kroku.
 import { html, Component } from './vendor/htm-preact.js';
 import { modeFor, toMin, timeline as profileTimeline, validatePlan, calendarFile } from './plan.js';
-import { screen, player, tabs } from './views.js?v=30';
-import { GuidedMorning } from './guided.js';
+import { screen, player, tabs } from './views.js?v=31';
+import { GuidedMorning } from './guided.js?v=31';
+import { Workout } from './workout.js';
+import { completed, levels, readLog, monthlyCount, seriesOf, targetsOf, sum } from './training.js';
 import { drawAthlete } from './motion.js';
 import { BreathGuide, PREP, rhythms, phaseAt, suggestedPattern } from './breath.js?v=29';
 const GOAL = 0.75; // den se počítá do série od 3/4 splněných návyků
@@ -22,6 +24,7 @@ export class App extends Component {
       min: this.nowMin(), bPaused: false, bFinished: false, cele: false, showPast: false, monthOff: 0, selDay: null, selBar: null, planMode: modeFor(new Date()), snooze: cfg.snooze || 0 };
     this.am=new GuidedMorning(this,cfg.guided,day);
     this.logVer = 0;
+    this.work=new Workout(this);
     // Časovače běží podle skutečného času (Date.now), ne podle počtu tiků.
     this.pEnd = null; this.pRem = null; this.elAcc = 0; this.elSince = null; this.saved = false; this.guide = new BreathGuide(this.store);
     let ts = '', tl = '';
@@ -43,7 +46,9 @@ export class App extends Component {
     if (k===this.state.day) return;
     if (this.am.active) this.am.leave();
     this.am.resetDay();
-    this.setState({day:k,done:this.loadDone(k),lastChk:null,showPast:false,bFinished:false,
+    this.work.resetDay();
+    this.elSince=this.pEnd=this.pRem=null;
+    this.setState({day:k,done:this.loadDone(k),pOn:false,pRun:false,pDone:false,closing:false,lastChk:null,showPast:false,bFinished:false,
       guiding:false,classic:false,recap:false,forceMorning:false});
   }
   componentDidMount() {
@@ -61,6 +66,12 @@ export class App extends Component {
     document.addEventListener('visibilitychange', this.onVis);
   }
   componentDidUpdate(_, previous) {
+    const {pOn,pIdx,pRun,reps,pDone}=this.state;
+    if (pOn && (!previous.pOn || pIdx!==previous.pIdx || pRun!==previous.pRun || reps!==previous.reps)) this.work.checkpoint(true);
+    if (pOn && pDone && !previous.pDone) {
+      const sheet=document.getElementById('dp-sheet');
+      if (sheet) {sheet.scrollTop=0;sheet.querySelector('h1')?.focus({preventScroll:true})}
+    }
     const scene=this.am.id || (this.state.recap ? 'recap' : '');
     if (previous.tab!==this.state.tab || scene!==this.scene) {
       this.scrollContentTop();
@@ -196,11 +207,11 @@ export class App extends Component {
     this.closeAfter = after || {};
     const finish = () => {
       if (this.am.id==='trenink') return this.am.leave();
-      if (this.state.pOn && !this.state.pDone && !this.saved) this.saveSession(false);
+      this.work.leave();
       this.pEnd = null; this.pRem = null; this.elSince = null;
       this.setState(Object.assign({ pOn: false, pRun: false, closing: false }, this.closeAfter || {}));
     };
-    if (this.am.id==='trenink') this.setRun(false);
+    if (this.state.pRun) this.setRun(false);
     this.setState({ closing: true });
     if (!el || this.reduced()) { finish(); return; }
     const H = el.offsetHeight || 800;
@@ -250,28 +261,19 @@ export class App extends Component {
     if (all && !was && v) { this.celebrate(quiet); return true; }
     return false;
   }
-  // Historie tréninků: dp-log = pole { date, t, lvl, sec, done, sets: { 'Dřepy-1': 12, … } }.
-  // Načtení historie s očištěním: vadné záznamy (např. z ruční úpravy nebo staré zálohy) se přeskočí, aby appka nespadla.
-  loadLog() {
-    let a = []; try { a = JSON.parse(this.store.getItem('dp-log') || '[]'); } catch (e) {}
-    if (!Array.isArray(a)) return [];
-    const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
-    return a.filter((x) => x && typeof x === 'object' && typeof x.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).map((x) => {
-      const sets = {}; if (x.sets && typeof x.sets === 'object' && !Array.isArray(x.sets)) Object.keys(x.sets).forEach((k) => { if (typeof x.sets[k] === 'number' && isFinite(x.sets[k])) sets[k] = x.sets[k]; });
-      const lvl = num(x.lvl, 1);
-      return { date: x.date, t: num(x.t, 0), lvl: lvl >= 1 && lvl <= 3 ? Math.round(lvl) : 1, sec: num(x.sec, 0), done: !!x.done, sets: sets };
-    });
-  }
-  saveSession(done) {
-    const s = this.state;
-    if (!done && !Object.keys(s.log).length) return;
-    this.saved = true;
-    const a = this.loadLog(), now = new Date();
-    a.push({ date: this.iso(now), t: now.getTime(), lvl: s.level, sec: Math.round(this.pElapsed() / 1000), done: !!done, sets: Object.assign({}, s.log) });
-    try { this.store.setItem('dp-log', JSON.stringify(a.slice(-500))); } catch (e) {}
+  loadLog() { return readLog(this.store.getItem('dp-log')); }
+  saveSession() {
+    if (this.saved || !this.work.active) return;
+    this.saved=true;
+    const s=this.state, log=this.loadLog(), now=new Date();
+    const run={date:this.iso(now),t:Math.max(now.getTime(),(log.at(-1)?.t||0)+1),lvl:s.level,sec:Math.round(this.pElapsed()/1000),
+      done:true,sets:{...s.log},plan:this.work.active};
+    this.store.setItem('dp-log',JSON.stringify([...log,run].slice(-500)));
     this.logVer++;
+    this.work.finish(run);
+    this.setState({selBar:null});
   }
-  pElapsed() { return this.elAcc + (this.elSince != null ? Date.now() - this.elSince : 0); }
+  pElapsed(now=Date.now()) { return this.elAcc + (this.elSince != null ? now - this.elSince : 0); }
   setRun(run) {
     const n = Date.now();
     if (!run && this.elSince != null) { if (this.pEnd != null) { this.pRem = Math.max(0, this.pEnd - n); this.pEnd = null; } this.elAcc += n - this.elSince; this.elSince = null; }
@@ -283,6 +285,7 @@ export class App extends Component {
     if (this.pEnd != null) this.pEnd = n + nv; else this.pRem = nv;
     const left = Math.ceil(nv / 1000);
     this.setState({ pLeft: left, pDur: Math.max(this.state.pDur, left) });
+    this.work.checkpoint(true);
   }
   async shareFile(file) {
     try {
@@ -313,12 +316,17 @@ export class App extends Component {
     if (!quiet) this.fx('done');
     this.celeT = setTimeout(() => this.setState({ cele: false }), 1800);
   }
-  startPlayerFn(resume=null) {
+  startPlayerFn() {
+    if (this.state.day!==this.key(new Date())) return this.syncDay();
+    if (this.state.pOn || this.work.active) return;
+    const resume=this.work.resume;
+    this.work.active=this.work.current;
     if (this.state.bOn) this.pauseBreath();
     this.elAcc=resume?.ms||0; this.elSince=Date.now(); this.saved=false;
     this.setState({pOn:true,pRun:true,pDone:false,pEl:Math.floor(this.elAcc/1000),log:resume?.log||{}});
     this.enterStep(resume?.i||0);
     if (resume) {
+      this.poseStart=this.elAcc-resume.spent;
       const o={reps:resume.reps};
       if (this.pEnd!==null) {
         this.pEnd=this.elSince+resume.left;
@@ -329,36 +337,50 @@ export class App extends Component {
     }
   }
   flash(m) { clearTimeout(this.msgT); this.setState({ dataMsg: m }); this.msgT = setTimeout(() => this.setState({ dataMsg: '' }), 3500); }
-  cfg(k) { return { 1: { r: 3, sq: 12, pu: 8, pl: 30, rest: 45 }, 2: { r: 3, sq: 15, pu: 11, pl: 40, rest: 40 }, 3: { r: 4, sq: 20, pu: 13, pl: 50, rest: 30, slow: 1 } }[k]; }
-  plan(k) {
-    const L = this.cfg(k), s = [];
+  cfg(k) { return levels[k]; }
+  plan(k, selected=this.work.current) {
+    const targets=selected.targets;
+    const L={...this.cfg(k),r:targets[0].length}, s=[];
     [['Kroužení paží', '10× dopředu, 10× dozadu'], ['Kroužení boky', 'Pomalu, oběma směry'], ['Kočka–kráva', 'Ve stoje, dlaně nad koleny'], ['Lehké dřepy', 'Polovičním rozsahem']]
       .forEach(([n, c], i) => s.push({ n: n, kind: 'time', d: 30, cue: c, seg: 0, lab: 'ROZCVIČKA', fig: ['arms', 'hips', 'catcow', 'light'][i] }));
     for (let r = 1; r <= L.r; r++) {
-      const lab = 'Kolo ' + r + ' ze ' + L.r;
-      s.push({ n: 'Dřepy', kind: 'reps', target: L.sq, cue: 'Boky dozadu, paty na zemi' + (L.slow ? ', 3 s dolů' : ''), fig: L.slow ? 'squatSlow' : 'squat', seg: r, round: r, lab: lab });
-      s.push({ n: 'Kliky', kind: 'reps', target: L.pu, cue: 'Tělo jako prkno, lokty 45°', fig: 'pushup', seg: r, round: r, lab: lab });
-      s.push({ n: 'Plank', kind: 'time', d: L.pl, cue: 'Pánev podsadit, normálně dýchat', fig: 'plank', seg: r, round: r, lab: lab });
+      const lab = 'Kolo ' + r + ' / ' + L.r;
+      s.push({ n: 'Dřepy', kind: 'reps', target: targets[0][r-1], cue: 'Boky dozadu, paty na zemi' + (L.slow ? ', 3 s dolů' : ''), fig: L.slow ? 'squatSlow' : 'squat', seg: r, round: r, lab: lab });
+      s.push({ n: 'Kliky', kind: 'reps', target: targets[1][r-1], cue: 'Tělo jako prkno, lokty 45°', fig: 'pushup', seg: r, round: r, lab: lab });
+      s.push({ n: 'Plank', kind: 'time', d: targets[2][r-1], cue: 'Pánev podsadit, normálně dýchat', fig: 'plank', seg: r, round: r, lab: lab });
       if (r < L.r) s.push({ n: 'Odpočinek', kind: 'rest', d: L.rest, cue: 'Volně dýchej, napij se', fig: 'rest', seg: r, round: r, lab: lab });
     }
     s.push({ n: 'Hluboký dřep', kind: 'time', d: 45, cue: 'Paty dole, lokty tlačí kolena ven', fig: 'deep', seg: L.r + 1, lab: 'ZÁVĚR' });
     return s;
   }
+  nextTimedStep() {
+    const s=this.state;
+    if (this.saved || s.closing || !s.pOn) return;
+    const step=this.plan(s.level)[s.pIdx];
+    if (step.fig==='plank') {
+      // Zapiš skutečný čas i při ručním ukončení, změně odpočtu nebo pauze.
+      const now=Date.now(), over=this.pEnd==null?0:Math.max(0,now-this.pEnd);
+      const seconds=Math.max(0,Math.floor((this.pElapsed(now)-this.poseStart-over)/1000));
+      this.setState({log:{...s.log,['Plank-'+step.round]:seconds}});
+    }
+    this.enterStep(s.pIdx+1);
+  }
   enterStep(i, quiet) {
+    if (this.saved || this.state.day!==this.key(new Date())) return this.syncDay();
     const st = this.plan(this.state.level);
     if (i >= st.length) {
       if (this.elSince != null) { this.elAcc += Date.now() - this.elSince; this.elSince = null; }
       this.pEnd = null; this.pRem = null;
       this.setState({ pDone: true, pRun: false, pEl: Math.floor(this.elAcc / 1000) });
-      const celebrated = this.setDone('trenink', true); this.saveSession(true); if (!celebrated) this.fx('done');
-      if (this.am.id==='trenink') this.am.advance(this.am.flow.step,true);
+      const celebrated = this.setDone('trenink', true); this.saveSession(); if (!celebrated) this.fx('done');
+      if (this.am.id==='trenink') { this.work.leave(); this.am.advance(this.am.flow.step,true); }
       return;
     }
-    const x = st[i];
+    const x = st[i], now=Date.now();
     if (!quiet) this.fx(x.kind === 'rest' ? 'rest' : 'go');
     this.pEnd = null; this.pRem = null;
-    if (x.d) { if (this.elSince != null) this.pEnd = Date.now() + x.d * 1000; else this.pRem = x.d * 1000; }
-    this.poseStart = this.pElapsed();
+    if (x.d) { if (this.elSince != null) this.pEnd = now + x.d * 1000; else this.pRem = x.d * 1000; }
+    this.poseStart = this.pElapsed(now);
     this.setState({ pIdx: i, pLeft: x.d || 0, pDur: x.d || 1, reps: x.target || 0 });
   }
   breathDuration() {
@@ -453,7 +475,7 @@ export class App extends Component {
     if (s.pOn && s.pRun && !s.pDone && this.elSince != null) {
       const o = {}, el = Math.floor(this.pElapsed() / 1000);
       if (el !== s.pEl) o.pEl = el;
-      if (this.pEnd != null && this.pEnd - n <= 0) { this.setState(o); this.enterStep(s.pIdx + 1); }
+      if (this.pEnd != null && this.pEnd - n <= 0) { this.setState(o); this.nextTimedStep(); }
       else {
         if (this.pEnd != null) { const left = Math.ceil((this.pEnd - n) / 1000); if (left !== s.pLeft) { o.pLeft = left; if (left <= 3) this.fx('count'); } }
         if (Object.keys(o).length) this.setState(o);
@@ -466,11 +488,6 @@ export class App extends Component {
   dayFrac(d) {
     const k = this.key(d), o = k === this.state.day ? this.state.done : this.loadDone(k), H = this.habitsFor(d);
     return H.filter(([id]) => o[id]).length / H.length;
-  }
-  isClean(x) {
-    const L = this.cfg(x.lvl); if (!L || !x.done) return false;
-    for (let r = 1; r <= L.r; r++) if ((x.sets['Dřepy-' + r] || 0) < L.sq || (x.sets['Kliky-' + r] || 0) < L.pu) return false;
-    return true;
   }
   stats() {
     const s = this.state, mk = s.day + '|' + JSON.stringify(s.done) + '|' + this.logVer + '|' + s.level + '|' + s.snooze;
@@ -487,17 +504,15 @@ export class App extends Component {
     let best = 0, run = 0;
     good.forEach((t, i) => { run = i && Math.round((t - good[i - 1]) / 864e5) === 1 ? run + 1 : 1; best = Math.max(best, run); });
     best = Math.max(best, cur);
-    const log = this.loadLog(), done = log.filter((x) => x.done);
+    const done=this.loadLog().filter(completed);
     const trainDays = {}; done.forEach((x) => { trainDays[x.date] = true; });
-    // Návrh další úrovně: poslední 2 dokončené tréninky (různé dny) na aktuální úrovni, oba čisté.
-    const last2 = done.slice(-2);
-    const ready = s.level < 3 && last2.length === 2 && last2.every((x) => x.lvl === s.level && this.isClean(x)) && last2[0].date !== last2[1].date && s.snooze !== last2[1].t;
-    const v = { cur: cur, best: best, done: done, trainDays: trainDays, ready: ready, last2: last2 };
+    const v={cur,best,done,trainDays};
     this.memo = { k: mk, v: v };
     return v;
   }
   renderVals() {
-    const s = this.state, lvl = s.level, L = this.cfg(lvl), steps = this.plan(lvl);
+    const s = this.state, lvl = s.level, steps = this.plan(lvl);
+    const L={...this.cfg(lvl),r:this.work.current.targets[0].length};
     const fmt = (x) => { x = Math.max(0, Math.round(x)); return Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0'); };
     const fmt2 = (x) => String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0');
     const estSec = steps.reduce((a, b) => a + (b.d || 45), 0);
@@ -534,7 +549,7 @@ export class App extends Component {
       const isNext = pick && pick[0] === id;
       const act = !isNext ? null : id === 'trenink' ? 'start' : id === 'dech1' || id === 'dech2' ? 'breath' : 'check';
       tl.push(Object.assign({}, h, { kind: isNext ? 'next' : 'row', key: id, act: act, hint: h.late && firstLate && firstLate[0] === id,
-        actLabel: act === 'start' ? 'Začít trénink' : act === 'breath' ? 'Spustit dech' : 'Odškrtnout: ' + h.n,
+        actLabel: act === 'start' ? (this.work.resume?'Pokračovat v tréninku':'Začít trénink') : act === 'breath' ? 'Spustit dech' : 'Odškrtnout: ' + h.n,
         doAct: act === 'start' ? () => this.startPlayerFn() : act === 'breath' ? () => { const pat = id === 'dech2' ? 'calm' : 'koh'; if (pat !== s.bPat || s.bFinished || s.bPreview) this.resetBreath(pat, false); this.setState({ tab: 'dech' }); } : () => { if (!this.setDone(id, true)) this.fx('check'); } }));
     });
     if (!nowPut) tl.push({ kind: 'now', key: 'now' });
@@ -554,23 +569,23 @@ export class App extends Component {
     for (let i = 0; i < lead; i++) cells.push({ empty: true });
     for (let dd = 1; dd <= mDays; dd++) {
       const d = new Date(mDate.getFullYear(), mDate.getMonth(), dd, 12), iso = this.iso(d), today = d.toDateString() === now.toDateString(), future = !today && d > now;
-      const fr = future ? 0 : this.dayFrac(d), tr = !future && (st.trainDays[iso] || !!(today ? s.done : this.loadDone(this.key(d))).trenink);
+      const fr = future ? 0 : this.dayFrac(d), tr = !future && !!st.trainDays[iso];
       cells.push({ d: dd, fr: future ? null : fr, today, tr, sel: s.selDay === iso,
         label: dd + '. ' + (future ? '' : Math.round(fr * 100) + ' %' + (tr ? ', trénink' : '')),
         pick: () => { if (future) return; this.setState({ selDay: s.selDay === iso ? null : iso }); },
         info: ['Neděle', 'Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota'][d.getDay()] + ' ' + dd + '. · ' + Math.round(fr * this.habitsFor(d).length) + '/' + this.habitsFor(d).length + ' návyků' + (tr ? ' · trénink' : '') });
     }
     const selCell = cells.find((c) => c.sel);
-    const trMonth = cells.filter(c => c.tr).length;
+    const trMonth=monthlyCount(st.done,this.iso(mDate).slice(0,7));
     // Podíl splněných návyků v zobrazeném měsíci (jen dny do dneška).
     const pastCells = cells.filter((c) => !c.empty && c.fr != null);
     const monthPct = pastCells.length ? Math.round(100 * pastCells.reduce((a, c) => a + c.fr, 0) / pastCells.length) : 0;
     // graf tréninků – posledních 10 dokončených, opakování za trénink
-    const recent = st.done.slice(-10), Lc = L;
-    const series = [['Dřepy', 'Dřepy-', Lc.r * Lc.sq], ['Kliky', 'Kliky-', Lc.r * Lc.pu]].map(([name, pre, goal]) => {
-      const vals = recent.map((x) => Object.keys(x.sets).filter((k) => k.indexOf(pre) === 0).reduce((a, k) => a + (x.sets[k] || 0), 0));
-      const sel = s.selBar != null && s.selBar < vals.length ? s.selBar : vals.length - 1;
-      return { name, goal,
+    const recent=st.done.slice(-10);
+    const series=['Dřepy','Kliky'].map((name,j)=>{
+      const vals=recent.map(x=>sum(seriesOf(x,j)));
+      const sel=s.selBar!=null&&s.selBar<vals.length?s.selBar:vals.length-1;
+      return {name,goal:sel<0?0:sum(targetsOf(recent[sel])[j]),
         bars: vals.map((value, i) => ({ value, active: i === sel, pick: () => this.setState({ selBar: i }) })),
         selVal: vals.length ? vals[sel] : 0, selDate: recent.length ? (() => { const p = recent[sel].date.split('-'); return +p[2] + '. ' + +p[1] + '.'; })() : '' };
     });
@@ -585,15 +600,8 @@ export class App extends Component {
       this.setState({ tab });
     };
     const T = (fn) => () => fn();
-    const LN = { 1: 'Týden 1–2', 2: 'Týden 3–4', 3: 'Týden 5+' };
-    // Postup k další úrovni: kolik čistých rán v řadě (různé dny) na aktuální úrovni už je.
-    const lastS = st.done[st.done.length - 1], prevS = st.done[st.done.length - 2];
-    let cleanN = lastS && lastS.lvl === lvl && this.isClean(lastS) ? 1 : 0;
-    if (cleanN && prevS && prevS.lvl === lvl && this.isClean(prevS) && prevS.date !== lastS.date) cleanN = 2;
-    const lvlInfo = lvl >= 3 ? 'Nejvyšší úroveň. Drž všechny série na cíli.' : cleanN >= 2 ? 'Návrh další úrovně jsi odložil. Další čisté ráno ho nabídne znovu.'
-      : 'Ještě ' + (2 - cleanN) + ' ' + (2 - cleanN === 1 ? 'čisté ráno' : 'čistá rána') + ' a appka nabídne ' + LN[Math.min(3, lvl + 1)] + '.';
-    const lastTxt = !lastS ? 'Zatím žádný dokončený trénink' : (() => { const today = this.iso(now), y = new Date(now); y.setDate(now.getDate() - 1); const p = lastS.date.split('-');
-      return 'Naposledy ' + (lastS.date === today ? 'dnes' : lastS.date === this.iso(y) ? 'včera' : +p[2] + '. ' + +p[1] + '.') + ' · ' + fmt(lastS.sec) + (this.isClean(lastS) ? ' · čisté ráno' : ''); })();
+    const last=st.done.at(-1);
+    const lastTxt=last?'Naposledy '+(last.date===this.iso(now)?'dnes':last.date.split('-').slice(1).reverse().map(Number).join('. ')+'.')+' · '+fmt(last.sec):'Zatím žádný dokončený trénink';
     // player
     const cur = steps[Math.min(s.pIdx, steps.length - 1)], nxt = steps[s.pIdx + 1];
     const C = 2 * Math.PI * 122, f = Math.max(0, Math.min(1, s.pLeft / (s.pDur || 1)));
@@ -619,7 +627,7 @@ export class App extends Component {
     const schedule=profileTimeline(this.profile,s.planMode);
     const when = nowLabel[0] + nowLabel.slice(1).toLowerCase();
     return {
-      am, showPlayer: s.pOn, tab: s.tab, name: s.name, motto: s.motto, greeting, timeOfDay, morningN, morningView,
+      coach:this.work.model(st.done,steps,cur),am, showPlayer: s.pOn, tab: s.tab, name: s.name, motto: s.motto, greeting, timeOfDay, morningN, morningView,
       when, next, upcoming, lateN,
       running: s.pRun,
       segments: steps.map((step,i) => i <= s.pIdx || s.pDone),
@@ -637,13 +645,9 @@ export class App extends Component {
       cells: cells, selInfo: selCell ? selCell.info : 'Klepni na den pro detail.', canNext: s.monthOff < 0,
       monthPrev: T(() => this.setState({ monthOff: s.monthOff - 1, selDay: null })), monthNext: () => { if (s.monthOff < 0) { this.setState({ monthOff: s.monthOff + 1, selDay: null }); } },
       series: series, hasRuns: recent.length > 0,
-      runsTxt: !recent.length ? 'Zatím žádný dokončený trénink' : 'Opakování · ' + (recent.length === 1 ? 'poslední trénink' : recent.length <= 4 ? 'poslední ' + recent.length + ' tréninky' : 'posledních ' + recent.length + ' tréninků') + ' · čistá rána ' + (st.last2.length ? st.last2.map((x) => this.isClean(x) ? '✓' : '–').join(' ') : '–'),
-      cleanN, lvlInfo: lvlInfo, lastTxt: lastTxt, isMax: lvl >= 3, roundsN: L.r, perRound: [['squat', 'Dřepy', L.slow ? '3 s dolů, paty na zemi' : 'Boky dozadu, paty na zemi', String(L.sq)], ['pushup', 'Kliky', L.slow ? 'Na madlech, lokty 45°' : 'Tělo jako prkno, lokty 45°', String(L.pu)], ['plank', 'Plank', 'Pánev podsadit, dýchat', L.pl + ' s']],
-      lvlReady: st.ready, nextLvl: LN[Math.min(3, lvl + 1)],
-      lvlUp: T(() => { this.saveCfg({ level: Math.min(3, lvl + 1) }); }), lvlLater: T(() => { this.saveCfg({ snooze: st.last2.length ? st.last2[1].t : 0 }); }),
+      lastTxt,roundsN:L.r,
       planModes: [['prace', 'Pracovní den'], ['vikend', 'Víkend']].map(([k, n]) => ({ n: n, pressed: s.planMode === k ? 'true' : 'false', fg: s.planMode === k ? '#101114' : '#C9CBD0', pick: T(() => this.setState({ planMode: k })) })),
       wMin: Math.round(estSec / 60), restClock: fmt(L.rest),
-      levels: [1, 2, 3].map((k) => ({ n: LN[k], sub: this.cfg(k).r + ' × ' + this.cfg(k).sq + ' / ' + this.cfg(k).pu, pressed: k === lvl ? 'true' : 'false', fg: k === lvl ? '#101114' : '#C9CBD0', pick: T(() => this.saveCfg({ level: k })) })),
       startPlayer: () => this.startPlayerFn(),
       stopPlayer: () => { if (this.justDragged) return; this.closeSheet(0); },
       togglePlayer: () => { if (this.justDragged) return; this.setRun(!s.pRun); },
@@ -652,7 +656,7 @@ export class App extends Component {
       pDone: s.pDone, isReps: !s.pDone && cur.kind === 'reps', isTimed: !s.pDone && cur.kind !== 'reps',
       pLabel: s.pDone ? 'Hotovo' : cur.kind === 'rest' ? 'Pauza mezi koly' : cur.lab || '', pName: cur.n, pCue: cur.cue,
       reps: s.reps, roundNow: cur.round || 1, roundsAll: L.r, target: cur.target,
-      repMinus: T(() => this.setState({ reps: Math.max(0, s.reps - 1) })), repPlus: T(() => this.setState({ reps: s.reps + 1 })),
+      repMinus: T(() => this.setState({ reps: Math.max(0, s.reps - 1) })), repPlus: T(() => this.setState({ reps: Math.min(9999,s.reps + 1) })),
       setRows: setRows,
       logSet: () => { this.fx('log'); const log = Object.assign({}, s.log); log[cur.n + '-' + cur.round] = s.reps; this.setState({ log: log }); this.enterStep(s.pIdx + 1, true); },
       pClock: fmt(s.pLeft), pDurClock: fmt(s.pDur), arcDash: (C * f).toFixed(1) + ' ' + C.toFixed(1),
@@ -660,7 +664,7 @@ export class App extends Component {
       minus15: T(() => this.adjust(-15)), plus15: T(() => this.adjust(15)),
       nextName: nxt ? nxt.n : 'Konec tréninku', nextSub: nxt ? (nxt.kind === 'reps' ? nxt.target + ' opakování' : nxt.d + ' s') : 'Pak 5 minut dechu',
       skipLabel: cur.kind === 'rest' ? 'Přeskočit pauzu' : 'Hotovo, další',
-      nextStep: () => this.enterStep(s.pIdx + 1),
+      nextStep: () => this.nextTimedStep(),
       toBreath: T(() => { if (s.bPat !== 'koh' || s.bFinished || s.bPreview) this.resetBreath('koh', false); this.closeSheet(0, { pDone: false, tab: 'dech', bPat: 'koh' }); }),
       bTitle: pattern.t, waveY: this.waveY(s.bPat, pattern.cycle * 1.55), wavePath: this.wavePath(s.bPat),
       bRate: (Math.round(600 / pattern.cycle) / 10).toString().replace('.', ',') + ' dechů / min',
@@ -689,7 +693,7 @@ export class App extends Component {
       privacy: this.props.privacy, importData: (e) => this.props.privacy.importFile(e),
       pickImport: T(() => { const i = document.getElementById('dp-import'); if (i) i.click(); }),
       dataInfo: (() => { let d = 0; try { for (let i = 0; i < this.store.length; i++) { const k = this.store.key(i); if (k && k.indexOf('dp-done-') === 0) d++; } } catch (e) {}
-        const t = this.loadLog().filter((x) => x.done).length; return d + ' ' + (d === 1 ? 'den' : d >= 2 && d <= 4 ? 'dny' : 'dní') + ' · ' + t + ' ' + (t === 1 ? 'trénink' : t >= 2 && t <= 4 ? 'tréninky' : 'tréninků'); })(),
+        const t = st.done.length; return d + ' ' + (d === 1 ? 'den' : d >= 2 && d <= 4 ? 'dny' : 'dní') + ' · ' + t + ' ' + (t === 1 ? 'trénink' : t >= 2 && t <= 4 ? 'tréninky' : 'tréninků'); })(),
       dataMsg: s.dataMsg,
       morning: schedule.morning, evening: schedule.evening, supps: schedule.supps, summary: this.profile.summary, food: this.profile.food || []
     };
