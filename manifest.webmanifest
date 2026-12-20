@@ -1,0 +1,17 @@
+{
+  "name": "OLYL",
+  "short_name": "OLYL",
+  "description": "One Life Your Life. Motivace, ranní trénink, dech a denní návyky.",
+  "lang": "cs",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080e15",
+  "theme_color": "#080e15",
+  "icons": [
+    { "src": "icons/icon-192.png?v=olyl25", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png?v=olyl25", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png?v=olyl25", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
