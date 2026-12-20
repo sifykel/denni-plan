@@ -520,7 +520,11 @@ a.pref{color:inherit;text-decoration:none}
 .covered #app,.covered #storage-alert{visibility:hidden}
 .covered dialog[open]{visibility:hidden}
 .vault-page{position:fixed;inset:0;isolation:isolate;overflow:auto;display:flex;flex-direction:column;align-items:center;padding:calc(var(--top) + 32px) var(--side) calc(var(--bottom) + 28px);overscroll-behavior:contain}
-.vault-page:before{content:"";position:fixed;z-index:-1;top:0;left:50%;transform:translateX(-50%);width:min(100%,520px);height:min(64svh,520px);background:var(--scenes) .1% .1%/303% 202% no-repeat;opacity:.72;mask-image:linear-gradient(black,transparent 95%)}
+.vault-page:not(.vault-start):before{content:"";position:fixed;z-index:-1;top:0;left:50%;transform:translateX(-50%);width:min(100%,520px);height:min(64svh,520px);background:var(--scenes) .1% .1%/303% 202% no-repeat;opacity:.72;mask-image:linear-gradient(black,transparent 95%)}
+/* Stejný motiv jako při startu iOS. Pro formulář uvolníme místo ořezem tmavých okrajů. */
+.vault-start{background:#01010b;padding:var(--top) 0 calc(var(--bottom) + 10px)}
+.vault-wordmark{display:block;width:min(100%,480px,52svh);height:0;flex:1 0 min(82vw,394px,43svh);max-height:min(142vw,680px);object-fit:cover;mask-image:linear-gradient(transparent,#000 8% 92%,transparent)}
+.vault-start .vault-card{flex:none;padding-top:12px;width:min(calc(100% - 2 * var(--side)),390px)}
 .vault-card{margin:auto;width:min(100%,390px);text-align:center;display:grid;gap:14px}
 .vault-card img{margin:0 auto 6px;border-radius:23%;box-shadow:0 12px 32px #0006}
 .vault-card h1{font-size:clamp(28px,8.2vw,38px);text-shadow:0 2px 14px #0008}
@@ -533,6 +537,17 @@ a.pref{color:inherit;text-decoration:none}
 .vault-card button{font-size:18px}
 .vault-card .vault-status{min-height:22px;font-size:14px;color:#ffd2ab}
 .vault-card input:disabled,.vault-card button:disabled{opacity:.55}
+@media(max-height:880px){
+  .vault-start .vault-card,.vault-start form{gap:9px}
+  .vault-start .vault-card>p{font-size:14px}
+  .vault-start .vault-card .vault-hint{font-size:13px}
+  .vault-start .vault-status:empty{min-height:0}
+}
+@media(max-height:740px){
+  .vault-wordmark{flex:0 0 min(47vw,225px);width:min(100%,480px);object-position:50% 41%;margin-top:auto}
+  .vault-start .vault-card{margin-top:0}
+  .vault-start .vault-card input[type=password]{min-height:46px;padding-block:10px}
+}
 #storage-alert{position:fixed;z-index:500;top:calc(var(--top) + 6px);left:50%;transform:translateX(-50%);width:min(94%,450px);padding:12px 16px;background:#401e13;color:#ffddbf;box-shadow:0 5px 25px #0007;border-radius:16px;font-size:15px}
 
 /* Vedené ráno */

@@ -28,9 +28,11 @@ function show(mode, notice='') {
   const [title,subtitle]=labels[mode];
   const setup=mode==='setup', unlock=mode==='unlock', restoring=mode==='restore', bio=unlock&&canUseKey&&hasPasskey();
   const recovery=restoring&&pendingFile?.encrypted;
-  render(html`<section class="vault-page" key=${mode}>
+  const entry=setup||unlock;
+  render(html`<section class=${entry?'vault-page vault-start':'vault-page'} key=${mode}>
+   ${entry&&html`<img class="vault-wordmark" src="assets/one-life.jpg" alt="One Life Your Life"/>`}
    <div class="vault-card">
-    <img alt="" src="icons/olyl-sunrise-180.png" width="86" height="86"/>
+    ${!entry&&html`<img alt="" src="icons/olyl-sunrise-180.png" width="86" height="86"/>`}
     <h1>${title}</h1><p>${subtitle}</p>
     ${setup&&html`<p class="vault-hint">${cachedProfile?'Původní rozvrh se přenese z tohoto zařízení.':'Pro nový rozvrh použiji obecné časy. V Nastavení můžeš obnovit zálohu.'} Dosavadní záznamy se zachovají.</p>`}
     ${bio&&html`<button class="primary" id="bio" onClick=${()=>run('bio')}>${face} Odemknout přes Face ID</button>`}
