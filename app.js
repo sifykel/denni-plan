@@ -1,10 +1,11 @@
 // OLYL – PWA. Preact + htm, bez build kroku.
 import { html, Component } from './vendor/htm-preact.js';
 import { modeFor, toMin, timeline as profileTimeline, validatePlan, calendarFile } from './plan.js';
-import { screen, player, tabs } from './views.js?v=31';
+import { screen, player, tabs } from './views.js?v=32';
 import { GuidedMorning } from './guided.js?v=31';
 import { Workout } from './workout.js';
-import { completed, levels, readLog, monthlyCount, seriesOf, targetsOf, sum } from './training.js';
+import { Progress } from './progress.js';
+import { completed, levels, readLog, monthlyCount } from './training.js';
 import { drawAthlete } from './motion.js';
 import { BreathGuide, PREP, rhythms, phaseAt, suggestedPattern } from './breath.js?v=29';
 const GOAL = 0.75; // den se počítá do série od 3/4 splněných návyků
@@ -21,7 +22,7 @@ export class App extends Component {
       pOn: false, pIdx: 0, pLeft: 0, pDur: 1, pRun: false, pDone: false, pEl: 0, reps: 0, log: {},
       bPat: 'koh', bOn: false, bLeft: 300, bPh: 0, bPhLeft: 0, dataMsg: '',
       bSound: !!cfg.snd, bPreview: false, bDim: false, bListen: false,
-      min: this.nowMin(), bPaused: false, bFinished: false, cele: false, showPast: false, monthOff: 0, selDay: null, selBar: null, planMode: modeFor(new Date()), snooze: cfg.snooze || 0 };
+      min: this.nowMin(), bPaused: false, bFinished: false, cele: false, showPast: false, report:'home', span:7, planMode: modeFor(new Date()), snooze: cfg.snooze || 0 };
     this.am=new GuidedMorning(this,cfg.guided,day);
     this.logVer = 0;
     this.work=new Workout(this);
@@ -48,7 +49,7 @@ export class App extends Component {
     this.am.resetDay();
     this.work.resetDay();
     this.elSince=this.pEnd=this.pRem=null;
-    this.setState({day:k,done:this.loadDone(k),pOn:false,pRun:false,pDone:false,closing:false,lastChk:null,showPast:false,bFinished:false,
+    this.setState({day:k,done:this.loadDone(k),report:'home',pOn:false,pRun:false,pDone:false,closing:false,lastChk:null,showPast:false,bFinished:false,
       guiding:false,classic:false,recap:false,forceMorning:false});
   }
   componentDidMount() {
@@ -73,8 +74,9 @@ export class App extends Component {
       if (sheet) {sheet.scrollTop=0;sheet.querySelector('h1')?.focus({preventScroll:true})}
     }
     const scene=this.am.id || (this.state.recap ? 'recap' : '');
-    if (previous.tab!==this.state.tab || scene!==this.scene) {
+    if (previous.tab!==this.state.tab || previous.report!==this.state.report || scene!==this.scene) {
       this.scrollContentTop();
+      if(this.state.tab==='prehled')document.querySelector('.pr h1')?.focus({preventScroll:true});
       if (scene!==this.scene) document.querySelector('.guide-title h1,.am-end h1,.am-start')?.focus({preventScroll:true});
       this.scene=scene;
     }
@@ -271,7 +273,7 @@ export class App extends Component {
     this.store.setItem('dp-log',JSON.stringify([...log,run].slice(-500)));
     this.logVer++;
     this.work.finish(run);
-    this.setState({selBar:null});
+    this.setState({});
   }
   pElapsed(now=Date.now()) { return this.elAcc + (this.elSince != null ? now - this.elSince : 0); }
   setRun(run) {
@@ -563,33 +565,9 @@ export class App extends Component {
         track: future ? 'transparent' : '#263142', arcOp: fr > 0 ? 1 : 0, dash: (wC * fr).toFixed(1) + ' ' + wC.toFixed(1),
         label: dn[i] + ' ' + d.getDate() + '.' + (future ? '' : ', splněno ' + Math.round(fr * 100) + ' %') }; });
     const st = this.stats();
-    // měsíční přehled
-    const mDate = new Date(now.getFullYear(), now.getMonth() + s.monthOff, 1, 12);
-    const mDays = new Date(mDate.getFullYear(), mDate.getMonth() + 1, 0).getDate(), lead = (mDate.getDay() + 6) % 7, cells = [];
-    for (let i = 0; i < lead; i++) cells.push({ empty: true });
-    for (let dd = 1; dd <= mDays; dd++) {
-      const d = new Date(mDate.getFullYear(), mDate.getMonth(), dd, 12), iso = this.iso(d), today = d.toDateString() === now.toDateString(), future = !today && d > now;
-      const fr = future ? 0 : this.dayFrac(d), tr = !future && !!st.trainDays[iso];
-      cells.push({ d: dd, fr: future ? null : fr, today, tr, sel: s.selDay === iso,
-        label: dd + '. ' + (future ? '' : Math.round(fr * 100) + ' %' + (tr ? ', trénink' : '')),
-        pick: () => { if (future) return; this.setState({ selDay: s.selDay === iso ? null : iso }); },
-        info: ['Neděle', 'Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota'][d.getDay()] + ' ' + dd + '. · ' + Math.round(fr * this.habitsFor(d).length) + '/' + this.habitsFor(d).length + ' návyků' + (tr ? ' · trénink' : '') });
-    }
-    const selCell = cells.find((c) => c.sel);
-    const trMonth=monthlyCount(st.done,this.iso(mDate).slice(0,7));
-    // Podíl splněných návyků v zobrazeném měsíci (jen dny do dneška).
-    const pastCells = cells.filter((c) => !c.empty && c.fr != null);
-    const monthPct = pastCells.length ? Math.round(100 * pastCells.reduce((a, c) => a + c.fr, 0) / pastCells.length) : 0;
-    // graf tréninků – posledních 10 dokončených, opakování za trénink
-    const recent=st.done.slice(-10);
-    const series=['Dřepy','Kliky'].map((name,j)=>{
-      const vals=recent.map(x=>sum(seriesOf(x,j)));
-      const sel=s.selBar!=null&&s.selBar<vals.length?s.selBar:vals.length-1;
-      return {name,goal:sel<0?0:sum(targetsOf(recent[sel])[j]),
-        bars: vals.map((value, i) => ({ value, active: i === sel, pick: () => this.setState({ selBar: i }) })),
-        selVal: vals.length ? vals[sel] : 0, selDate: recent.length ? (() => { const p = recent[sel].date.split('-'); return +p[2] + '. ' + +p[1] + '.'; })() : '' };
-    });
-
+    // Podrobné časové řady sestav až při otevření Přehledu.
+    if(s.tab==='prehled' && !st.progress)st.progress=new Progress(this,st.done,GOAL,now);
+    const trMonth=monthlyCount(st.done,this.iso(now).slice(0,7));
     const days = ['Neděle', 'Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota'];
     const months = ['ledna', 'února', 'března', 'dubna', 'května', 'června', 'července', 'srpna', 'září', 'října', 'listopadu', 'prosince'];
     const go = (tab) => () => {
@@ -597,7 +575,7 @@ export class App extends Component {
       if (tab === s.tab) { this.scrollContentTop(true); return; }
       if (s.bOn && tab !== 'dech') this.pauseBreath();
       if (tab === 'dech' && !s.bPaused && !s.bOn) this.resetBreath(suggestedPattern(this.nowMin()), false);
-      this.setState({ tab });
+      this.setState({tab,report:'home'});
     };
     const T = (fn) => () => fn();
     const last=st.done.at(-1);
@@ -639,12 +617,9 @@ export class App extends Component {
       goDnes: go('dnes'), goTrenink: go('trenink'), goDech: go('dech'), goPlan: go('plan'), goPrehled: go('prehled'),
       dateLabel: days[now.getDay()] + ' ' + now.getDate() + '. ' + months[now.getMonth()], week: week,
       tl: tl, nowTxt: nowTxt, bars: bars, nextLabel: nowLabel, cele: s.cele, habits: habits, doneN: doneN, totalN: H.length,
-      monthPct, goal: GOAL, goalDays: pastCells.filter(c => c.fr >= GOAL).length, goalN: Math.ceil(GOAL * H.length),
+      goalN: Math.ceil(GOAL * H.length),
       streak: st.cur, streakTxt: plural(st.cur, 'den', 'dny', 'dní'), best: st.best, bestTxt: plural(st.best, 'den', 'dny', 'dní'), trMonth: trMonth,
-      monthTitle: ['Leden', 'Únor', 'Březen', 'Duben', 'Květen', 'Červen', 'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec'][mDate.getMonth()] + ' ' + mDate.getFullYear(),
-      cells: cells, selInfo: selCell ? selCell.info : 'Klepni na den pro detail.', canNext: s.monthOff < 0,
-      monthPrev: T(() => this.setState({ monthOff: s.monthOff - 1, selDay: null })), monthNext: () => { if (s.monthOff < 0) { this.setState({ monthOff: s.monthOff + 1, selDay: null }); } },
-      series: series, hasRuns: recent.length > 0,
+      progress:st.progress,report:s.report,span:s.span,reportPage:report=>this.setState({report}),reportPeriod:span=>this.setState({span}),
       lastTxt,roundsN:L.r,
       planModes: [['prace', 'Pracovní den'], ['vikend', 'Víkend']].map(([k, n]) => ({ n: n, pressed: s.planMode === k ? 'true' : 'false', fg: s.planMode === k ? '#101114' : '#C9CBD0', pick: T(() => this.setState({ planMode: k })) })),
       wMin: Math.round(estSec / 60), restClock: fmt(L.rest),
@@ -704,11 +679,11 @@ export class App extends Component {
 <label id="dp-hap" aria-hidden="true" style="position: fixed; left: 50%; top: 50%; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; z-index: -1"><input type="checkbox" switch="" tabindex="-1" /></label>
       ${v.showPlayer && player(v)}
       <main inert=${v.showPlayer || v.bDim || undefined} aria-hidden=${v.showPlayer || v.bDim ? 'true' : null} class=${v.showPlayer ? 'behind' : ''}>
-        <div id="dp-content" onScroll=${e => {
+        <div id="dp-content" class=${v.isPrehled&&v.report!=='home'?'pr-sub':undefined} onScroll=${e => {
           const content = e.currentTarget;
           content.classList.toggle('scrolled', content.scrollTop > 12);
         }}>${screen(v, timeline)}</div>
-        ${!v.am.active && tabs(v)}
+        ${!v.am.active && (!v.isPrehled||v.report==='home') && tabs(v)}
       </main>
       <button class="breath-shade" aria-label="Rozjasnit obrazovku" aria-hidden=${!v.bDim}
         tabindex=${v.bDim ? 0 : -1} disabled=${!v.bDim} onClick=${v.bToggleDim}

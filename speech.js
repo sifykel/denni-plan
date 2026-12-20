@@ -1,5 +1,5 @@
 import { Component, html } from './vendor/htm-preact.js';
-import { guideHeader, guideNext } from './morning-ui.js?v=31';
+import { guideHeader, guideNext } from './morning-ui.js?v=32';
 import { recordings } from './recordings.js';
 
 const clock = seconds => Math.floor(seconds/60) + ':' + String(Math.floor(seconds%60)).padStart(2, '0');

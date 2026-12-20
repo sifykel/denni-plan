@@ -1,5 +1,5 @@
 import { html, Component } from './vendor/htm-preact.js';
-import { icon } from './morning-ui.js?v=31';
+import { icon } from './morning-ui.js?v=32';
 import { exercises, basePlan, sequence, unit, sum, increments, seriesOf } from './training.js';
 import { drawAthlete } from './motion.js';
 

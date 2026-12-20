@@ -1,10 +1,11 @@
+import { Overview } from './progress-ui.js';
 // OLYL — údaje a ovládací prvky z App.renderVals().
 import { html, Component } from './vendor/htm-preact.js';
 import { defaultMix, layers, rhythms } from './breath.js?v=29';
 import { drawAthlete } from './motion.js';
-import { WorkoutPlan, workoutEnd, review } from './workout-ui.js';
-import { Speech } from './speech.js?v=31';
-import { icon, morningCard, morningEnd, drink, guideHeader, guideNext } from './morning-ui.js?v=31';
+import { WorkoutPlan, workoutEnd, review } from './workout-ui.js?v=32';
+import { Speech } from './speech.js?v=32';
+import { icon, morningCard, morningEnd, drink, guideHeader, guideNext } from './morning-ui.js?v=32';
 const habitIcons = { voda:'glass-water', trenink:'dumbbell', dech1:'wind', napoj:'coffee',
   klid:'smartphone', snidane:'utensils', mag2:'pill', chuze:'footprints', zinek:'utensils', mg:'pill', dech2:'moon' };
 
@@ -277,69 +278,6 @@ function breathing(v) {
   </section>`;
 }
 
-// Vodorovné tečny u každého bodu brání překmitu mimo naměřené hodnoty.
-function chartCurve(pts){
- let str='M'+pts[0].join(' ');
- for(let i=1;i<pts.length;i++){
-  const [x0,y0]=pts[i-1],[x1,y1]=pts[i],d=(x1-x0)*.39;
-  str+=' C'+(x0+d)+' '+y0+' '+(x1-d)+' '+y1+' '+x1+' '+y1;
- }
- return str;
-}
-function charts(v) {
- if(!v.hasRuns)return html`<button class="empty-chart" onClick=${v.goTrenink}>Začít první trénink ${icon('chevron-right')}</button>`;
- const [a,b]=v.series, n=a.bars.length;
- const max=Math.max(1,...v.series.flatMap(g=>g.bars.map(x=>x.value)))*1.12;
- const x=i=>n===1?150:6+288*i/(n-1),y=t=>107-101*t/max,sel=a.bars.findIndex(d=>d.active);
- return html`<div class="graph">
-   <header><h2>Tréninky</h2><small>${a.selDate}</small></header>
-   <div class="chart-labels" aria-live="polite">${v.series.map(g=>html`<span><i></i>${g.name}<b>${g.selVal}</b></span>`)}</div>
-   <svg viewBox="0 0 300 113" preserveAspectRatio="none" role="group" aria-label="Počty opakování">
-    ${[17,47,77,107].map(y0=>html`<path d=${'M0 '+y0+'H300'} stroke="#ffffff22" stroke-width=".8" stroke-dasharray="2 4"/>`)}
-    <path d=${'M'+x(sel)+' 4V107'} stroke="#ffffff60" stroke-width="1" stroke-dasharray="2 2"/>
-    ${v.series.map((g,j)=>{
-     const pts=g.bars.map((r,i)=>[x(i),y(r.value)]),curve=chartCurve(pts),col=j?'var(--ice)':'var(--warm)';
-     return html`<defs><linearGradient id=${'wash'+j} x1="0" x2="0" y1="0" y2="1"><stop stop-color=${col} stop-opacity=".32"/><stop offset="1" stop-color=${col} stop-opacity="0"/></linearGradient></defs>
-     <path d=${curve+' L'+x(n-1)+' 108H'+x(0)+'Z'} fill=${'url(#wash'+j+')'}/>
-     <path d=${curve} fill="none" stroke=${col} stroke-width="2.1" stroke-linecap="round"/>
-     ${pts.map(([xx,yy],i)=>html`<circle cx=${xx} cy=${yy} r=${i===sel?4.7:2.1} fill=${col} stroke=${i===sel?'#fff':col} stroke-width=${i===sel?1.9:0}/>`)}`;
-    })}
-    ${a.bars.map((z,i)=>html`<rect role="button" aria-label=${'Trénink '+(i+1)+', dřepy '+z.value+', kliky '+b.bars[i].value} aria-pressed=${z.active} tabindex="0" x=${x(i)-(n===1?150:144/(n-1))} y="0" height="113" width=${n===1?300:288/(n-1)} fill="transparent" onClick=${z.pick} onKeyDown=${e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();z.pick()}}}/>`)}
-   </svg>
-   <div class="graph-caption"><span>${n===1?'Poslední trénink':n<5?'Poslední '+n+' tréninky':'Posledních '+n+' tréninků'}</span><span>Cíl ${a.goal} / ${b.goal}</span></div>
- </div>`;
-}
-function overview(v) {
- return html`<section class="overview page fade" key="overview">
- <header class="overview-hero">
-   <div class="landscape summit"></div>
-   <div class="title-row"><h1>Přehled</h1><button class="round glass" onClick=${v.goPlan} aria-label="Nastavení">${icon('settings',23)}</button></div>
-   <div class="streak"><strong>${v.streak}</strong> <span>${icon('flame',29)}${v.streakTxt} v řadě</span></div>
-   <p>${!v.best ? 'První den získáš po splnění '+v.goalN+' návyků' : v.streak>=v.best?'Tvoje nejdelší série': 'Osobní rekord  ·  '+v.best+' '+v.bestTxt}</p>
- </header>
- <section class="this-week" aria-label="Tento týden">${week(v)}</section>
- <section class="monthly"><h2>${v.monthTitle}</h2>
-  <div class="kpis">
-    <div>${icon('circle-check',19)}<b>${v.monthPct} %</b>Splněno</div>
-    <div>${icon('dumbbell',19)}<b>${v.trMonth}</b>Tréninků</div>
-    <div>${icon('trophy',19)}<b>${v.goalDays}</b>Dní v cíli</div>
-  </div>
- </section>
- ${charts(v)}
- <section class="calendar"><h2>Kalendář</h2>${calendar(v)}
- <p class="footnote">Den se započítá do série od ${v.goalN} z ${v.totalN} návyků.</p></section>
- </section>`;
-}
-function calendar(v){
- const monthColor=f=>f===1?'var(--shine)':f>=v.goal?'var(--warm)':f>=.4?'#754d2e':f>0?'#38312d':'transparent';
- return html`<div class="month-grid panel">
- <header><button aria-label="Předchozí měsíc" onClick=${v.monthPrev}>${icon('chevron-left',20)}</button>
- <b>${v.monthTitle}</b><button aria-label="Další měsíc" disabled=${!v.canNext} onClick=${v.monthNext}>${icon('chevron-right',20)}</button></header>
- <div class="days">${v.week.map(w=>html`<span>${w.n}</span>`)}
- ${v.cells.map(c=>c.empty?html`<i></i>`:html`<button class=${c.today?'is-today':''} aria-label=${v.monthTitle+", "+c.label} aria-current=${c.today?"date":null} disabled=${c.fr==null} aria-pressed=${String(c.sel)} onClick=${c.pick}><span style=${{background:monthColor(c.fr),color:c.fr>=v.goal?'#12100e':''}}>${c.d}</span>${c.tr&&html`<i></i>`}</button>`)}
- </div><p aria-live="polite">${v.selInfo}</p><small>Bod pod datem značí trénink.</small></div>`;
-}
-
 function settings(v) {
  const list=(title,rows,extra=null)=>html`<details class="sub"><summary>${title}${icon('chevron-down',18)}</summary>${rows.map(a=>html`<div class="plan-row">${a.t&&a.a&&html`<time>${a.t}</time>`}<div><b>${a.a||a.n}</b><p>${a.b??a.t}</p></div></div>`)}${extra}</details>`;
  return html`<section class="settings page fade" key="settings">
@@ -381,7 +319,7 @@ export function screen(v, timeline) {
   if (v.isDnes) return today(v, timeline);
   if (v.isTrenink) return workout(v);
   if (v.isDech) return breathing(v);
-  if (v.isPrehled) return overview(v);
+  if (v.isPrehled) return html`<${Overview} v=${v} key=${v.progress.today.getTime()} icons=${habitIcons}/>`;
   return settings(v);
 }
 

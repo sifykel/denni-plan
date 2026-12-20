@@ -1,11 +1,11 @@
 // Service worker: síť první, při výpadku cache. Při každém vydání zvyš CACHE.
-const CACHE = 'denni-plan-v31';
-const ASSETS = ['./', './index.html', './start.js?v=31', './vault.js', './app.js?v=31', './views.js?v=31', './breath.js?v=29', './breath-score.js', './motion.js', './trainer.js', './vendor/icons.js?v=29',
-  './recordings.js', './speech.js?v=31', './morning.js', './morning-ui.js?v=31', './guided.js?v=31', './training.js', './workout.js', './workout-ui.js', './assets/morning-water.webp', './assets/morning-tea.webp', './assets/coach.webp', './assets/olyl-full.mp3?v=24', './assets/olyl-short.mp3',
+const CACHE = 'denni-plan-v32';
+const ASSETS = ['./', './index.html', './start.js?v=32', './vault.js', './app.js?v=32', './views.js?v=32', './breath.js?v=29', './breath-score.js', './motion.js', './trainer.js', './vendor/icons.js?v=29',
+  './recordings.js', './speech.js?v=32', './morning.js', './morning-ui.js?v=32', './guided.js?v=31', './training.js', './progress.js', './progress-chart.js', './progress-ui.js', './progress.css?v=32', './workout.js', './workout-ui.js?v=32', './assets/morning-water.webp', './assets/morning-tea.webp', './assets/coach.webp', './assets/olyl-full.mp3?v=24', './assets/olyl-short.mp3',
   './assets/les.mp3', './assets/ptaci.mp3', './assets/dest.mp3',
   './assets/poses-arms.webp', './assets/poses-hips.webp', './assets/poses-cat.webp',
   './assets/poses-squat.webp', './assets/poses-pushup.webp', './assets/poses-hold.webp',
-  './assets/sunrise.webp', './style.css?v=olyl31', './vendor/htm-preact.js', './plan.js', './manifest.webmanifest?v=olyl25',
+  './assets/sunrise.webp', './style.css?v=olyl32', './vendor/htm-preact.js', './plan.js', './manifest.webmanifest?v=olyl25',
   './apple-touch-icon.png', './icons/olyl-sunrise-180.png',
   './icons/icon-192.png?v=olyl25', './icons/icon-512.png?v=olyl25', './icons/icon-maskable-512.png?v=olyl25'];
 
