@@ -1,5 +1,5 @@
 import { html, render } from './vendor/htm-preact.js';
-import { App } from './app.js?v=29';
+import { App } from './app.js?v=30';
 import { Vault, RECORD, passkeyReady, legacyData } from './vault.js';
 import { template, previousPlan, clearPrevious, validatePlan } from './plan.js';
 

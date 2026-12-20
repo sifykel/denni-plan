@@ -2,11 +2,8 @@
 import { html, Component } from './vendor/htm-preact.js';
 import { defaultMix, layers, rhythms } from './breath.js?v=29';
 import { drawAthlete } from './motion.js';
-import { Speech } from './speech.js';
-import { icons } from './vendor/icons.js?v=29';
-// Pouze statická knihovna ikon, nikdy obsah z dat uživatele.
-const icon = (id, size = 22) => html`<span class=${'ico i-' + id} aria-hidden="true"
-  style=${{width: size, height: size}} dangerouslySetInnerHTML=${{__html: icons[id]}} />`;
+import { Speech } from './speech.js?v=30';
+import { icon, morningCard, morningEnd, drink, guideHeader, guideNext } from './morning-ui.js';
 const habitIcons = { voda:'glass-water', trenink:'dumbbell', dech1:'wind', napoj:'coffee',
   klid:'smartphone', snidane:'utensils', mag2:'pill', chuze:'footprints', zinek:'utensils', mg:'pill', dech2:'moon' };
 
@@ -46,7 +43,7 @@ function week(v) {
 const habitNames = { dech1:'Ranní dech', dech2:'Večerní dech', trenink:'Ranní okruh' };
 const actName = h => habitNames[h.id] || h.n;
 function horizon(v){
- const n=v.morningView?v.morningN:v.doneN,total=v.morningView?5:v.totalN;
+ const n=v.am.show?v.am.plan.count:v.morningView?v.morningN:v.doneN,total=v.am.show||v.morningView?5:v.totalN;
  // Pozice slunce a délka vyplněné části kvadratické křivky.
  const ratio=n/total, loc=.05+ratio*.9, y=t=>87-300*t*(1-t);
  const len=x=>Math.asinh(x)+x*Math.sqrt(1+x*x);
@@ -59,7 +56,7 @@ function horizon(v){
       ? html`<h1 lang="en">One Life <br/>Your Life</h1>`
       : html`<h1 class=${v.greeting.length>11||v.name.length>9?'long':''}>${v.greeting}${v.name&&html`,<br/><span>${v.name}</span>`}</h1>`}
     <button class="streak-link glass" aria-label=${'Série '+v.streak+' '+v.streakTxt+', otevřít přehled'} onClick=${v.goPrehled}>${icon('flame',18)}${v.streak}</button>
-    <${Speech} mode=${v.morningView ? 'full' : 'short'} icon=${icon} start=${v.startPlayer} />
+    ${!v.am.show && html`<${Speech} mode=${v.morningView ? 'full' : 'short'} icon=${icon} start=${v.startPlayer} />`}
   </div>
   <div class="orbit" aria-hidden="true">
    <svg viewBox="0 0 320 96" preserveAspectRatio="none">
@@ -69,7 +66,7 @@ function horizon(v){
     <circle class="solar" cx=${320*loc} cy=${y(loc)} r="5.6"/>
    </svg>
   </div>
-  <div class="progress-label" aria-live="polite">${n===total?html`<span class="pop">${icon('check',18)}${v.morningView?'Ráno splněno':'Den splněn'}</span>`:html`<b>${n} z ${total}</b> ${v.morningView?'ranních kroků':'návyků' }`}</div>
+  ${!v.am.show && html`<div class="progress-label" aria-live="polite">${n===total?html`<span class="pop">${icon('check',18)}${v.morningView?'Ráno splněno':'Den splněn'}</span>`:html`<b>${n} z ${total}</b> ${v.morningView?'ranních návyků':'návyků' }`}</div>`}
  </header>`;
 }
 function focus(v) {
@@ -90,6 +87,10 @@ function revealTimeline(e) {
     behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
 }
 function today(v,timeline) {
+ if(v.am.recap)return morningEnd(v,habitIcons);
+ if(v.am.show)return html`<section class="today page fade am-today" key="guidedHome">
+   ${horizon(v)}${morningCard(v)}
+ </section>`;
  const list=v.upcoming;
  return html`<section class="today page fade" key="today">
  ${horizon(v)}${focus(v)}
@@ -100,6 +101,8 @@ function today(v,timeline) {
    <span>${actName(h)}</span><time>${h.t}</time><i class="empty-check"></i>
   </button>`)}
  </section>
+ ${v.am.plan.end<1440 && html`<button class="am-link am-reveal" onClick=${v.am.reveal}>${icon('sunrise',20)}
+  ${v.am.ready?'Pokračovat ve vedeném ránu':'Vedené ráno'} ${icon('chevron-right',16)}</button>`}
  <details class="day" onToggle=${revealTimeline}>
    <summary><span>Celý den</span>${v.lateN>0&&html`<small class="missed">${v.lateN} po termínu</small>`}<span class="day-count">${v.doneN} z ${v.totalN}</span>${icon('chevron-down',17)}</summary>
    <div class=${v.cele?'bars bars-cele':'bars'}>${v.bars.map(b=>html`<i class=${b.c} style=${{animationDelay:b.delay}}></i>`)}</div>
@@ -189,12 +192,13 @@ class SoundMixer extends Component {
 }
 
 function breathing(v) {
+  const guided=v.am.id==='dech1';
   const started = v.bOn || v.bPaused;
   const action = v.bOn ? 'Pozastavit' : v.bPaused ? 'Pokračovat' : v.bFinished ? 'Zopakovat' : v.bPreview ? 'Přehrát ukázku' : 'Spustit';
   const rhythm = {koh:'5 s nádech  ·  5 s výdech', calm:'4 s nádech  ·  6 s výdech', box:'4 s nádech · 4 s zadrž · 4 s výdech · 4 s zadrž'};
-  return html`<section class=${'breathing page fade' + (v.bPat === 'calm' && started ? ' evening' : '') + (v.bPaused ? ' paused' : '')} key="breathing">
+  return html`<section class=${'breathing page fade' + (guided?' am-scene am-breath':'') + (v.bPat === 'calm' && started ? ' evening' : '') + (v.bPaused ? ' paused' : '')} key="breathing">
     <div class="breath-head">
-      <div class="breath-tools">
+      ${guided ? guideHeader(v.am,1-v.bLeft/300) : html`<div class="breath-tools">
         <h1>Dech</h1>
         <button class="round glass speaker" aria-label="Zvuk dechu" aria-pressed=${String(v.bSound)}
           onClick=${v.bToggleSound}>${icon('volume-2',21)}${icon('volume-x',21)}</button>
@@ -207,7 +211,7 @@ function breathing(v) {
             stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/>
             <path d="M12 16v-5m0-3.5v-.1"/></svg>`}
         </button>`}
-      </div>
+      </div>`}
       <${SoundMixer} v=${v} />
       <dialog class="mixer breath-info" id="breath-info" aria-labelledby="breath-info-title"
         onClick=${e=>{ if(e.target===e.currentTarget) e.target.close(); }}>
@@ -223,7 +227,7 @@ function breathing(v) {
           </button>
         </div>
       </dialog>
-      ${segments(v.pats,'Rytmus dechu')}
+      ${!guided && segments(v.pats,'Rytmus dechu')}
     </div>
     <div class="breath-scene">
       <div class="breath-sky"></div><div class="breath-stars" aria-hidden="true"></div>
@@ -269,9 +273,10 @@ function breathing(v) {
         <span>${v.bNext}</span></p>` : html`<p>${v.bPreview && v.bSound ? v.bTip : rhythm[v.bPat]}</p>`}
     </div>
     <div class="breath-actions">
-      <button class="primary" onClick=${v.toggleBreath}>${icon(v.bOn ? 'pause' : 'play')}${action}</button>
-      ${v.bPaused && html`<button class="round glass" onClick=${v.bReset} aria-label="Ukončit a vynulovat">${icon('rotate-ccw')}</button>`}
+      <button class="primary" onClick=${v.toggleBreath} aria-label=${action}>${icon(v.bOn ? 'pause' : 'play')}${!guided && action}</button>
+      ${!guided && v.bPaused && html`<button class="round glass" onClick=${v.bReset} aria-label="Ukončit a vynulovat">${icon('rotate-ccw')}</button>`}
     </div>
+    ${guided && guideNext(v.am)}
   </section>`;
 }
 
@@ -370,6 +375,12 @@ function settings(v) {
 }
 
 export function screen(v, timeline) {
+  if (v.am.active) {
+    if (v.am.id==='trenink') return null;
+    if (v.am.id==='dech1') return breathing(v);
+    if (v.am.id==='voice') return html`<${Speech} mode="full" icon=${icon} guided=${v.am} />`;
+    return drink(v.am);
+  }
   if (v.isDnes) return today(v, timeline);
   if (v.isTrenink) return workout(v);
   if (v.isDech) return breathing(v);
@@ -397,6 +408,7 @@ function exercisePreview(v) {
 }
 
 export function player(v) {
+  const guided=v.am.id==='trenink';
   const label = v.pLabel === 'ROZCVIČKA' ? 'Rozcvička' : v.pLabel === 'ZÁVĚR' ? 'Závěr' : v.pLabel;
   // Rozcvička má čtyři kroky, hlavní část po jednom dílku na kolo.
   const steps = v.pFig === 'deep' || v.pDone ? [true] : v.pLabel === 'ROZCVIČKA'
@@ -408,7 +420,7 @@ export function player(v) {
       <header onPointerDown=${v.dragDown} onPointerMove=${v.dragMove} onPointerUp=${v.dragUp} onPointerCancel=${v.dragUp}>
         <div class="controls">
           <button class="round glass" onClick=${v.stopPlayer} aria-label="Zavřít trénink">${icon('chevron-down',26)}</button>
-          <div><b>${v.elapsed}</b><span>${!v.running && !v.pDone ? 'Pozastaveno' : label}</span></div>
+          <div><b>${v.elapsed}</b><span>${!v.running && !v.pDone ? 'Pozastaveno' : label}${guided?' · 3/5':''}</span></div>
           ${!v.pDone && html`<button class="round glass" onClick=${v.togglePlayer} aria-label=${v.pauseLabel}>${icon(v.running ? 'pause':'play')}</button>`}
         </div>
         <div class="steps" aria-hidden="true">${steps.map(active => html`<i class=${active ? 'lit' : ''}></i>`)}</div>
@@ -440,7 +452,10 @@ export function player(v) {
         </div>
         ${v.isHold && html`<div class="timebar"><i key=${v.pName} style=${{width:v.holdPct+'%'}}></i></div>`}`}
         <footer><button class="primary" onClick=${v.isReps ? v.logSet : v.nextStep}>${v.isReps ? 'Zapsat sérii' : v.skipLabel}</button>
-          <p>Další <strong>${v.nextName}</strong> · ${v.nextSub}</p></footer>`}
+          <p>Další <strong>${v.nextName}</strong> · ${v.nextSub}</p>
+          ${guided && html`<button class="am-link am-skip" onClick=${()=>{
+            if(window.confirm('Přeskočit celý trénink bez splnění?'))v.am.skip();
+          }}>Přeskočit trénink</button>`}</footer>`}
     </div>
   </div>`;
 }

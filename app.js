@@ -1,7 +1,8 @@
 // OLYL – PWA. Preact + htm, bez build kroku.
 import { html, Component } from './vendor/htm-preact.js';
 import { modeFor, toMin, timeline as profileTimeline, validatePlan, calendarFile } from './plan.js';
-import { screen, player, tabs } from './views.js?v=29';
+import { screen, player, tabs } from './views.js?v=30';
+import { GuidedMorning } from './guided.js';
 import { drawAthlete } from './motion.js';
 import { BreathGuide, PREP, rhythms, phaseAt, suggestedPattern } from './breath.js?v=29';
 const GOAL = 0.75; // den se počítá do série od 3/4 splněných návyků
@@ -19,6 +20,7 @@ export class App extends Component {
       bPat: 'koh', bOn: false, bLeft: 300, bPh: 0, bPhLeft: 0, dataMsg: '',
       bSound: !!cfg.snd, bPreview: false, bDim: false, bListen: false,
       min: this.nowMin(), bPaused: false, bFinished: false, cele: false, showPast: false, monthOff: 0, selDay: null, selBar: null, planMode: modeFor(new Date()), snooze: cfg.snooze || 0 };
+    this.am=new GuidedMorning(this,cfg.guided,day);
     this.logVer = 0;
     // Časovače běží podle skutečného času (Date.now), ne podle počtu tiků.
     this.pEnd = null; this.pRem = null; this.elAcc = 0; this.elSince = null; this.saved = false; this.guide = new BreathGuide(this.store);
@@ -36,7 +38,14 @@ export class App extends Component {
   nowMin() { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
   loadDone(k) { try { const o = JSON.parse(this.store.getItem(k) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }
   // Po půlnoci (nebo po návratu do appky druhý den) načti odškrtnutí nového dne.
-  syncDay() { const k = this.key(new Date()); if (k !== this.state.day) this.setState({ day: k, done: this.loadDone(k), lastChk: null, showPast: false, bFinished: false }); }
+  syncDay() {
+    const k=this.key(new Date());
+    if (k===this.state.day) return;
+    if (this.am.active) this.am.leave();
+    this.am.resetDay();
+    this.setState({day:k,done:this.loadDone(k),lastChk:null,showPast:false,bFinished:false,
+      guiding:false,classic:false,recap:false,forceMorning:false});
+  }
   componentDidMount() {
     this.iv = setInterval(() => this.tick(), 250);
     this.onVis = () => {
@@ -44,6 +53,7 @@ export class App extends Component {
         if (this.state.pOn && this.state.pRun) this.setRun(false);
         if (this.state.bOn) this.pauseBreath();
         this.stopMixPreview();
+        this.am.checkpoint(true);
       } else this.syncDay();
     };
     this.onHide = () => { if (this.state.bOn) this.pauseBreath(); this.stopMixPreview(); };
@@ -51,7 +61,12 @@ export class App extends Component {
     document.addEventListener('visibilitychange', this.onVis);
   }
   componentDidUpdate(_, previous) {
-    if (previous.tab !== this.state.tab) this.scrollContentTop();
+    const scene=this.am.id || (this.state.recap ? 'recap' : '');
+    if (previous.tab!==this.state.tab || scene!==this.scene) {
+      this.scrollContentTop();
+      if (scene!==this.scene) document.querySelector('.guide-title h1,.am-end h1,.am-start')?.focus({preventScroll:true});
+      this.scene=scene;
+    }
     const b = this.state;
     if (b.bDim !== previous.bDim) {
       const target = document.querySelector(b.bDim ? '.breath-shade' : '.breath-actions button');
@@ -62,11 +77,11 @@ export class App extends Component {
     if (previous.tab === 'dech' && b.tab !== 'dech') this.guide.discard();
     if (b.tab === 'dech' && b.bPaused && (!previous.bPaused || previous.tab !== b.tab)) this.breathFrame(this.reduced(), this.bElapsed);
     this.queueFrame();
-    const s = this.state, want = (s.pOn && s.pRun) || s.bOn;
+    const s = this.state, want = (s.pOn && s.pRun) || s.bOn || this.am.id==='voice';
     if (want && !this.wl && !this.wlBusy && navigator.wakeLock) {
       this.wlBusy = true;
       navigator.wakeLock.request('screen').then((l) => {
-        if (!this.state.bOn && !(this.state.pOn && this.state.pRun)) return l.release();
+        if (this.disposed || (!this.state.bOn && !(this.state.pOn && this.state.pRun) && this.am.id!=='voice')) return l.release();
         this.wl = l; l.addEventListener('release', () => { if (this.wl === l) this.wl = null; });
       }).catch(() => {}).finally(() => { this.wlBusy = false; });
     } else if (!want && this.wl) { try { this.wl.release(); } catch (e) {} this.wl = null; }
@@ -81,6 +96,7 @@ export class App extends Component {
     else content.scrollTop = 0;
   }
   componentWillUnmount() {
+    this.am.checkpoint(true); this.disposed=true;
     clearInterval(this.iv); cancelAnimationFrame(this.raf);
     document.removeEventListener('visibilitychange', this.onVis); window.removeEventListener('pagehide', this.onHide);
     clearTimeout(this.previewTimer); clearTimeout(this.celeT); clearTimeout(this.msgT);
@@ -179,10 +195,12 @@ export class App extends Component {
     const el = document.getElementById('dp-sheet');
     this.closeAfter = after || {};
     const finish = () => {
+      if (this.am.id==='trenink') return this.am.leave();
       if (this.state.pOn && !this.state.pDone && !this.saved) this.saveSession(false);
       this.pEnd = null; this.pRem = null; this.elSince = null;
       this.setState(Object.assign({ pOn: false, pRun: false, closing: false }, this.closeAfter || {}));
     };
+    if (this.am.id==='trenink') this.setRun(false);
     this.setState({ closing: true });
     if (!el || this.reduced()) { finish(); return; }
     const H = el.offsetHeight || 800;
@@ -222,7 +240,7 @@ export class App extends Component {
     else if (k === 'log') { if (S) { this.tone(660, 0.09, 0.15); this.tone(990, 0.18, 0.15, 0.08); } this.buzz(25); }
     else if (k === 'done') { if (S) [660, 880, 1175, 1568].forEach((f, i) => this.tone(f, 0.32, 0.15, i * 0.12)); this.buzz([40, 60, 40, 60, 80]); }
   }
-  saveCfg(o) { this.setState('snd' in o ? { ...o, bSound: o.snd } : o); try { this.store.setItem('dp-settings', JSON.stringify({ name: this.state.name, motto: this.state.motto, snd: this.state.snd, hap: this.state.hap, level: this.state.level, snooze: this.state.snooze, ...o })); } catch (e) {} }
+  saveCfg(o) { this.setState('snd' in o ? { ...o, bSound: o.snd } : o); try { this.store.setItem('dp-settings', JSON.stringify({ name: this.state.name, motto: this.state.motto, snd: this.state.snd, hap: this.state.hap, level: this.state.level, snooze: this.state.snooze, guided: this.am.flow, ...o })); } catch (e) {} }
   setDone(id, v, quiet = false) {
     // Vždy zapisuj do dnešního dne – i když appka zůstala otevřená přes půlnoc.
     const k = this.key(new Date()), done = Object.assign({}, k === this.state.day ? this.state.done : {}, this.loadDone(k)); done[id] = v;
@@ -295,7 +313,21 @@ export class App extends Component {
     if (!quiet) this.fx('done');
     this.celeT = setTimeout(() => this.setState({ cele: false }), 1800);
   }
-  startPlayerFn() { if (this.state.bOn) this.pauseBreath(); this.elAcc = 0; this.elSince = Date.now(); this.saved = false; this.setState({ pOn: true, pRun: true, pDone: false, pEl: 0, log: {} }); this.enterStep(0); }
+  startPlayerFn(resume=null) {
+    if (this.state.bOn) this.pauseBreath();
+    this.elAcc=resume?.ms||0; this.elSince=Date.now(); this.saved=false;
+    this.setState({pOn:true,pRun:true,pDone:false,pEl:Math.floor(this.elAcc/1000),log:resume?.log||{}});
+    this.enterStep(resume?.i||0);
+    if (resume) {
+      const o={reps:resume.reps};
+      if (this.pEnd!==null) {
+        this.pEnd=this.elSince+resume.left;
+        o.pLeft=Math.ceil(resume.left/1000);
+        o.pDur=Math.max(o.pLeft,this.plan(this.state.level)[resume.i].d);
+      }
+      this.setState(o);
+    }
+  }
   flash(m) { clearTimeout(this.msgT); this.setState({ dataMsg: m }); this.msgT = setTimeout(() => this.setState({ dataMsg: '' }), 3500); }
   cfg(k) { return { 1: { r: 3, sq: 12, pu: 8, pl: 30, rest: 45 }, 2: { r: 3, sq: 15, pu: 11, pl: 40, rest: 40 }, 3: { r: 4, sq: 20, pu: 13, pl: 50, rest: 30, slow: 1 } }[k]; }
   plan(k) {
@@ -318,7 +350,9 @@ export class App extends Component {
       if (this.elSince != null) { this.elAcc += Date.now() - this.elSince; this.elSince = null; }
       this.pEnd = null; this.pRem = null;
       this.setState({ pDone: true, pRun: false, pEl: Math.floor(this.elAcc / 1000) });
-      const celebrated = this.setDone('trenink', true); this.saveSession(true); if (!celebrated) this.fx('done'); return;
+      const celebrated = this.setDone('trenink', true); this.saveSession(true); if (!celebrated) this.fx('done');
+      if (this.am.id==='trenink') this.am.advance(this.am.flow.step,true);
+      return;
     }
     const x = st[i];
     if (!quiet) this.fx(x.kind === 'rest' ? 'rest' : 'go');
@@ -394,6 +428,7 @@ export class App extends Component {
       if (!s.bPreview) {
         this.setDone(s.bPat === 'calm' ? 'dech2' : 'dech1', true, true);
         if (s.bPat !== 'calm') this.buzz([20, 70, 20]);
+        if (this.am.id==='dech1') this.am.advance(this.am.flow.step,true);
       }
       return;
     }
@@ -411,7 +446,8 @@ export class App extends Component {
   }
   // Běží 4× za sekundu; stav se mění jen při změně zobrazené sekundy nebo fáze.
   tick() {
-    this.syncDay();
+    if (this.state.day!==this.key(new Date())) return this.syncDay();
+    this.am.checkpoint();
     const mm = this.nowMin(); if (mm !== this.state.min) this.setState({ min: mm });
     const s = this.state, n = Date.now();
     if (s.pOn && s.pRun && !s.pDone && this.elSince != null) {
@@ -467,7 +503,7 @@ export class App extends Component {
     const estSec = steps.reduce((a, b) => a + (b.d || 45), 0);
     const W = '#F2F2F2', M = '#b7bcc7', F = '#a6adbb';
     // habits – rozvrh podle dne (pracovní den / víkend), zmeškané = 30 min po čase a neodškrtnuté
-    const now = new Date(), nowM = s.min, H = this.habitsFor(now);
+    const now = new Date(), nowM = s.min, am=this.am.model, H=am.schedule;
     const habits = H.map(([id, t, n]) => { const d = !!s.done[id], late = !d && toMin(t) + 30 < nowM; return { id, t: t, n: n, pressed: d ? 'true' : 'false',
       col: d ? F : W, deco: d ? 'line-through' : 'none', on: d, off: !d, anim: d && s.lastChk === id, tcol: late ? W : M, tw: late ? '700' : '400', late: late,
       label: n + ', ' + t + (d ? ', splněno' : late ? ', zmeškáno' : ''),
@@ -583,7 +619,7 @@ export class App extends Component {
     const schedule=profileTimeline(this.profile,s.planMode);
     const when = nowLabel[0] + nowLabel.slice(1).toLowerCase();
     return {
-      showPlayer: s.pOn, tab: s.tab, name: s.name, motto: s.motto, greeting, timeOfDay, morningN, morningView,
+      am, showPlayer: s.pOn, tab: s.tab, name: s.name, motto: s.motto, greeting, timeOfDay, morningN, morningView,
       when, next, upcoming, lateN,
       running: s.pRun,
       segments: steps.map((step,i) => i <= s.pIdx || s.pDone),
@@ -660,7 +696,7 @@ export class App extends Component {
   }
   render() {
     const v = this.renderVals();
-    return html`<div class=${"app tab-" + v.tab + " mood-" + v.bPat} data-time=${v.timeOfDay}>
+    return html`<div class=${"app tab-" + v.tab + " mood-" + v.bPat + (v.am.active?' guiding':'')} data-time=${v.timeOfDay}>
 <label id="dp-hap" aria-hidden="true" style="position: fixed; left: 50%; top: 50%; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; z-index: -1"><input type="checkbox" switch="" tabindex="-1" /></label>
       ${v.showPlayer && player(v)}
       <main inert=${v.showPlayer || v.bDim || undefined} aria-hidden=${v.showPlayer || v.bDim ? 'true' : null} class=${v.showPlayer ? 'behind' : ''}>
@@ -668,7 +704,7 @@ export class App extends Component {
           const content = e.currentTarget;
           content.classList.toggle('scrolled', content.scrollTop > 12);
         }}>${screen(v, timeline)}</div>
-        ${tabs(v)}
+        ${!v.am.active && tabs(v)}
       </main>
       <button class="breath-shade" aria-label="Rozjasnit obrazovku" aria-hidden=${!v.bDim}
         tabindex=${v.bDim ? 0 : -1} disabled=${!v.bDim} onClick=${v.bToggleDim}
