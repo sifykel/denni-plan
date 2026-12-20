@@ -1,11 +1,11 @@
 // Service worker: síť první, při výpadku cache. Při každém vydání zvyš CACHE.
-const CACHE = 'denni-plan-v33';
-const ASSETS = ['./', './index.html', './start.js?v=33', './vault.js', './app.js?v=32', './views.js?v=32', './breath.js?v=29', './breath-score.js', './motion.js', './trainer.js', './vendor/icons.js?v=29',
+const CACHE = 'denni-plan-v34';
+const ASSETS = ['./', './index.html', './start.js?v=34', './vault.js?v=34', './device.js', './app.js?v=34', './views.js?v=34', './breath.js?v=29', './breath-score.js', './motion.js', './trainer.js', './vendor/icons.js?v=29',
   './recordings.js', './speech.js?v=32', './morning.js', './morning-ui.js?v=32', './guided.js?v=31', './training.js', './progress.js', './progress-chart.js', './progress-ui.js', './progress.css?v=32', './workout.js', './workout-ui.js?v=32', './assets/morning-water.webp', './assets/morning-tea.webp', './assets/coach.webp', './assets/olyl-full.mp3?v=24', './assets/olyl-short.mp3',
   './assets/les.mp3', './assets/ptaci.mp3', './assets/dest.mp3',
   './assets/poses-arms.webp', './assets/poses-hips.webp', './assets/poses-cat.webp',
   './assets/poses-squat.webp', './assets/poses-pushup.webp', './assets/poses-hold.webp',
-  './assets/one-life.jpg', './assets/sunrise.webp', './style.css?v=olyl33', './vendor/htm-preact.js', './plan.js', './manifest.webmanifest?v=olyl25',
+  './assets/one-life.jpg', './assets/sunrise.webp', './style.css?v=olyl34', './vendor/htm-preact.js', './plan.js', './manifest.webmanifest?v=olyl25',
   './apple-touch-icon.png', './icons/olyl-sunrise-180.png',
   './icons/icon-192.png?v=olyl25', './icons/icon-512.png?v=olyl25', './icons/icon-maskable-512.png?v=olyl25'];
 
@@ -51,17 +51,25 @@ async function audioResponse(req) {
     'Content-Range':'bytes '+start+'-'+end+'/'+size, 'Content-Length':String(end-start+1)
   }});
 }
+// Vedle běžného načtení stránky nemá OLYL žádné serverové API.
+// Pro požadavky z kódu povol jen přesné adresy zvuků z offline seznamu.
+const audioURLs=new Set(ASSETS.filter(p=>p.includes('.mp3')).map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (!req.url.startsWith(self.registration.scope) || req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const deny=()=>e.respondWith(new Response('',{status:403}));
+  if (req.method!=='GET' || !req.url.startsWith(self.registration.scope) || new URL(req.url).origin!==location.origin) return deny();
   const path = new URL(req.url).pathname;
   if (/\/(data\.js|pripominky\.ics)$/.test(path)) {
     e.respondWith(new Response('',{status:410})); return;
   }
-  if (req.url.startsWith(self.registration.scope + 'assets/') && new URL(req.url).pathname.endsWith('.mp3')) {
-    e.respondWith(audioResponse(req));
+  if (audioURLs.has(req.url)) {
+    // Safari potřebuje Range. Ostatní hlavičky, cookies ani přesměrování nepovoluj.
+    const range=req.headers.get('range');
+    const headers=range && /^bytes=\d*-\d*$/i.test(range) ? {Range:range} : {};
+    e.respondWith(audioResponse(new Request(req.url,{headers,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'})));
     return;
   }
+  if (req.destination==='' || req.destination==='audio') return deny();
   // Při instalaci se všechny ukázky uloží do nové verze cache.
   // Při změně cviku je ukaž hned i na slabém připojení.
   if (req.url.startsWith(self.registration.scope + 'assets/') && req.url.endsWith('.webp') && !req.headers?.has('range')) {

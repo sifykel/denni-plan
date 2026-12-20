@@ -1,7 +1,7 @@
 // OLYL – PWA. Preact + htm, bez build kroku.
 import { html, Component } from './vendor/htm-preact.js';
 import { modeFor, toMin, timeline as profileTimeline, validatePlan, calendarFile } from './plan.js';
-import { screen, player, tabs } from './views.js?v=32';
+import { screen, player, tabs } from './views.js?v=34';
 import { GuidedMorning } from './guided.js?v=31';
 import { Workout } from './workout.js';
 import { Progress } from './progress.js';

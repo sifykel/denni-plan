@@ -23,6 +23,7 @@ Osobní PWA (webová aplikace na plochu iPhonu): ranní trénink vlastní vahou,
 - Den se hlídá v `syncDay()` (každý tik a při návratu do appky) – odškrtnutí se vždy zapisují do dnešního dne, i když appka zůstala otevřená přes půlnoc.
 - Trénink měří čas přes `Date.now()`, `pEnd` / `pRem` a `elAcc` + `elSince`. Dech používá `AudioContext.currentTime` nebo bez audia `Date.now()`. Čísla a fáze se aktualizují při změně hodnoty, snímky kreslí `breathFrame()`. Záložní kontrola běží 4× za sekundu.
 - `vault.js` spravuje jediný záznam `olyl.vault.2`, AES-256-GCM a obálky datového klíče přes PBKDF2-SHA256 nebo přístupový klíč s PRF. Nikdy nezapisovat otevřená data do localStorage. Přenosná záloha v2 neobsahuje přístupový klíč. Import podporuje i původní JSON v1. Ověřit přes `node scripts/test-vault.mjs`.
+- Automatické odemčení vyžaduje výslovný souhlas při ručním odemčení. `device.js` ukládá do IndexedDB pouze neexportovatelný klíč pro místní obálku `olyl.trust.1`. Záloha ji nesmí obsahovat. Ruční zámek obálku ihned odebere. Testy `node scripts/test-device.mjs` a `node scripts/test-privacy.mjs` jsou součástí lokální kontroly vydání v `scripts/hooks/pre-push`.
 - Odolnost: `loadLog()` a `loadDone()` vadné záznamy přeskočí (appka nesmí spadnout kvůli poškozeným datům). Appka žádá o trvalé úložiště (`navigator.storage.persist`).
 - Přístupnost: přehrávač je `role="dialog"`, fokus jde do něj a po zavření zpět na tlačítko. `aria-live` jen na věcech, které se nemění každou sekundu (fáze dechu, ne odpočet).
 - Při opuštění aplikace se trénink i dech pozastaví. Dech lze obnovit, případně vynulovat. Režim Box uzavírá poslední cyklus po 5 min 4 s; během běhu drží displej rozsvícený (Wake Lock).
@@ -61,7 +62,7 @@ Před prací načti příslušnou skill (nástroj Skill). Vždy platí sekce Des
 - **Ikony aplikace** (`icons/`): `brandkit` nebo `imagegen-frontend-mobile` – černobíle, ve stylu aplikace.
 - **Před vydáním (před commitem a pushem):** `polish` (finální průchod), `accessibility` (VoiceOver, kontrast, Omezit pohyb), `performance`, `harden` (výpadek sítě, prázdná data, iOS zvláštnosti). Ověření v prohlížeči: `webapp-testing` v mobilní velikosti.
 - **Posouzení návrhu:** `critique`.
-- Nepoužívat: `liquid-glass` (jen nativní SwiftUI, ne web) a backendové skills – aplikace backend nemá, data jsou jen v `localStorage`.
+- Nepoužívat: `liquid-glass` (jen nativní SwiftUI, ne web) a backendové skills – aplikace backend nemá, šifrovaná data jsou v `localStorage`, volitelný klíč v IndexedDB.
 - Pokud majitel doinstaluje pluginy **Mobile App Design (iOS)** a **Design** (Anthropic), použij je na iOS obrazovky a postupy, resp. na kritiku a texty v rozhraní.
 
 ## Pozor

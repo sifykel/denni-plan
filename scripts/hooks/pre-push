@@ -1,0 +1,23 @@
+#!/bin/sh
+# GitHub Pages publikuje kořen větve main. Ověřit přesně odesílaný stav.
+set -eu
+while read -r local_ref commit remote_ref old; do
+  [ "$remote_ref" = refs/heads/main ] || continue
+  [ "$local_ref" != '(delete)' ] || continue
+  (
+    out=$(mktemp -d)
+    trap 'rm -rf "$out"' EXIT
+    git ls-tree -r --name-only "$commit" > "$out/files"
+    if grep -Eiq '(^|/)(data\.js|\.env[^/]*|[^/]*\.(ics|json|bak|backup|sqlite|pem|key|p12|bundle))$' "$out/files"; then
+      echo 'Vydání zastaveno. Zkontroluj soubory s možnými soukromými údaji.' >&2
+      exit 1
+    fi
+    git archive "$commit" > "$out/release.tar"
+    tar -xf "$out/release.tar" -C "$out"
+    cd "$out"
+    node scripts/test-privacy.mjs
+    node scripts/test-speech.mjs
+    node scripts/test-vault.mjs
+    node scripts/test-device.mjs
+  )
+done

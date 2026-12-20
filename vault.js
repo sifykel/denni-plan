@@ -1,7 +1,11 @@
-// Jediný záznam na zařízení. Obsah i názvy položek jsou zašifrované.
+import { deviceKeys } from './device.js';
+
+// Jediný záznam s daty na zařízení. Obsah i názvy položek jsou zašifrované.
 // Heslo a přístupový klíč chrání stejný náhodný datový klíč.
 export const RECORD = 'olyl.vault.2';
 export const FORMAT = 2;
+// Místní obálka se nikdy nestane součástí přenosné zálohy.
+export const DEVICE = 'olyl.trust.1';
 const ITERATIONS = 600000;
 const utf = new TextEncoder();
 const random = n => crypto.getRandomValues(new Uint8Array(n));
@@ -80,6 +84,20 @@ async function locked(fn) {
 }
 const conflict = () => { throw new Error('Data se změnila v jiném okně. Znovu otevři aplikaci.'); };
 
+// Obálku odeber synchronně, i když systém hned poté uspí aplikaci.
+// Bez ní je případný zbylý klíč v IndexedDB pro odemčení nepoužitelný.
+export function forgetDevice(storage,keys=deviceKeys) {
+  const box=storage.getItem(DEVICE);
+  if (box===null) return;
+  try { storage.removeItem(DEVICE); }
+  finally {
+    try {
+      const {iv}=JSON.parse(box);
+      if (iv) keys.remove(iv).catch(()=>{});
+    } catch {}
+  }
+}
+
 export class Vault {
   constructor(storage, record, key, values, passwordKey) {
     this.storage=storage;
@@ -130,10 +148,53 @@ export class Vault {
     const key=await readKey(passwordKey,'password',record.wrapped);
     return new Vault(storage,record,key,await contents(key,record),passwordKey);
   }
-  static async unlockWithPasskey(storage) {
+  static async unlockWithPasskey(storage, remember=false) {
     const record=parse(storage.getItem(RECORD));
-    const key=await readKey(await passkeySecret(record.bio),'passkey',record.bio.wrapped);
-    return new Vault(storage,record,key,await contents(key,record));
+    const secret=await passkeySecret(record.bio);
+    const key=await readKey(secret,'passkey',record.bio.wrapped);
+    const vault=new Vault(storage,record,key,await contents(key,record));
+    if (remember) vault.passkeyKey=secret;
+    return vault;
+  }
+  static async unlockTrusted(storage,keys=deviceKeys) {
+    const packed=storage.getItem(RECORD), box=storage.getItem(DEVICE);
+    const record=parse(packed), wrapped=JSON.parse(box);
+    if (!wrapped?.iv) invalid();
+    const device=await keys.get(wrapped.iv);
+    if (device?.extractable!==false) invalid();
+    const key=await readKey(device,'device',wrapped);
+    const values=await contents(key,record);
+    if (storage.getItem(DEVICE)!==box || storage.getItem(RECORD)!==packed) conflict();
+    return new Vault(storage,record,key,values);
+  }
+  async trustDevice(isCurrent=()=>true, keys=deviceKeys) {
+    // Aktivace až po ručním odemčení heslem nebo ověřeným přístupovým klíčem.
+    const auth=this.passwordKey || this.passkeyKey;
+    this.passkeyKey=null;
+    if (!auth || !this.keyForData) invalid();
+    const device=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+    const raw=this.passwordKey ? await open(auth,'password',this.record.wrapped)
+                               : await open(auth,'passkey',this.record.bio.wrapped);
+    let wrapped;
+    try { wrapped=await seal(device,'device',raw); }
+    finally { raw.fill(0); }
+    await locked(async ()=>{
+      const current=()=>isCurrent() && this.keyForData &&
+        this.storage.getItem(RECORD)===JSON.stringify(this.record) && this.storage.getItem(DEVICE)===null;
+      if (!current()) conflict();
+      try {
+        await keys.put(wrapped.iv,device);
+        // Ověřit i nové načtení po uzavření databáze. Teprve poté povolit start.
+        const saved=await keys.get(wrapped.iv);
+        if (saved?.extractable!==false) invalid();
+        await contents(await readKey(saved,'device',wrapped),this.record);
+        if (!current()) conflict();
+        this.storage.setItem(DEVICE,JSON.stringify(wrapped));
+      } catch (error) {
+        keys.remove(wrapped.iv).catch(()=>{});
+        throw error;
+      }
+    });
   }
   async enroll() {
     if (!this.passwordKey) throw new Error('Nejdřív odemkni heslem.');
@@ -205,6 +266,7 @@ export class Vault {
   close() {
     this.keyForData=null;
     this.passwordKey=null;
+    this.passkeyKey=null;
     this.values={};
     this.onError=()=>{};
   }

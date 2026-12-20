@@ -294,7 +294,7 @@ function settings(v) {
  </div>
  <h2>Soukromí</h2>
  <div class="panel prefs">
-  <button class="pref" onClick=${v.privacy.lock}>${icon('lock',20)}<span><b>Zamknout OLYL</b><small>Data v tomto zařízení jsou zašifrovaná</small></span>${icon('chevron-right',16)}</button>
+  <button class="pref" onClick=${v.privacy.lock}>${icon('lock',20)}<span><b>Zamknout OLYL</b><small>${v.privacy.trusted?'Automatické odemykání je zapnuté. Zamknutím ho vypneš.':'Při odemčení můžeš zapnout automatické odemykání'}</small></span>${icon('chevron-right',16)}</button>
   ${v.privacy.passkeys && html`<button class="pref" onClick=${v.privacy.passkey}>${icon('key',20)}<span><b>Přístupový klíč</b><small>${v.privacy.hasKey?'Spravovat odemykání':'Nastavit Face ID'}</small></span>${icon('chevron-right',16)}</button>`}
  </div>
  <h2>Data a připomínky</h2>
